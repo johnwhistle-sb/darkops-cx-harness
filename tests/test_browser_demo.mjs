@@ -1,0 +1,232 @@
+// Optional, dependency-free QA: node --test tests/test_browser_demo.mjs (Node 22.13+).
+import assert from 'node:assert/strict';
+import {createHash, webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import vm from 'node:vm';
+
+const root = new URL('../', import.meta.url);
+const source = name => readFileSync(new URL(name, root), 'utf8');
+
+class MemoryStorage {
+  #items = new Map();
+  get length() { return this.#items.size; }
+  key(i) { return [...this.#items.keys()][i] ?? null; }
+  getItem(key) { return this.#items.get(key) ?? null; }
+  setItem(key,value) { this.#items.set(key,String(value)); }
+  removeItem(key) { this.#items.delete(key); }
+}
+
+function openDemo(storage = new MemoryStorage(), platform = {}) {
+  // Offline cases have no fetch. The observer test supplies a memory-only room transport.
+  const env = vm.createContext({window:{localStorage:storage}, navigator:{}, crypto:webcrypto, URL, ...platform});
+  for (const file of ['fallback_index.js','assets/demo-data.js','assets/demo.js']) {
+    vm.runInContext(source(file), env, {filename:file});
+  }
+  const data = env.window.DARKOPS_DEMO_DATA;
+  const call = async (path, body) => structuredClone(await env.window.DarkOpsDemo.request(path, body));
+  const analyze = id => {
+    const s = data.scenarios.find(x=>x.id===id);
+    return call('api/analyze',{text:s.text,service:s.service,lang:s.lang,input_type:s.type});
+  };
+  return {call,analyze,data,env};
+}
+
+test('shared exercise views see 19 → 20, distinct input 21, with reproducible reruns and no duplicate samples', async () => {
+  const storage = new MemoryStorage();
+  const cs = openDemo(storage), viewer = openDemo(storage);
+  const initial = await viewer.call('api/evals/live');
+  assert.equal(initial.sample_count,19);
+  assert.equal(initial.last_run_count,0);
+  const r = await cs.analyze('sc_normal_faq');
+  const route = 'api/cases/'+r.review_id+'/copy';
+  const value = await cs.call(route,{tone:'standard'});
+  assert.match(value.text,/SP/);
+  assert.equal((await viewer.call('api/evals/live')).sample_count,19);
+  const approval = {review_id:r.review_id,human_verdict:'APPROVED',tone:'standard'};
+  await cs.call('api/evals',approval);
+  await cs.call('api/evals',approval);
+  const fresh = await viewer.call('api/evals/live');
+  assert.equal(fresh.sample_count,20);
+  assert.equal(fresh.events.length,1);
+  assert.deepEqual(Object.keys(fresh.events[0]).sort(),['sample_no','service','lang','event','created_at'].sort());
+  assert.equal(fresh.events[0].sample_no,20);
+  const run = await viewer.call('api/evals/run',{});
+  assert.equal(run.golden.total,19);
+  assert.equal(run.live.last_run.total,20);
+  assert.equal(run.live.last_run.passed,20);
+  const edited = {review_id:r.review_id,human_verdict:'EDITED',tone:'easy',edited_reply:'수정한 연습 안내입니다.'};
+  await cs.call('api/evals',edited);
+  await cs.call('api/evals',edited);
+  assert.equal((await viewer.call('api/evals/live')).sample_count,20);
+  const second = await cs.analyze('sc_edge2_drift');
+  await cs.call('api/cases/'+second.review_id+'/decision',{action:'approve_interim',reason:'확률 근거 확인 중'});
+  assert.equal((await openDemo(storage).call('api/evals/live')).sample_count,21);
+  const secondRun = (await cs.call('api/evals/run',{})).live.last_run;
+  assert.deepEqual([secondRun.total,secondRun.passed],[21,21]);
+  assert.equal((await openDemo().call('api/evals/live')).sample_count,19);
+});
+
+test('fragment-only observer on another device uses a sanitized feed and cannot write', async () => {
+  const id = 'a'.repeat(32), events = new Map(), sent = [];
+  let lastRun = null;
+  const transport = async (path,options) => {
+    if (path==='/api/final-room/batch') {
+      assert.equal(options.method,'POST');
+      const body=JSON.parse(options.body);
+      sent.push(body);
+      for (const e of body.events) {
+        assert.deepEqual(Object.keys(e).sort(),['sample_key','event_key','event','service','lang','created_at'].sort());
+        events.set(e.event_key,e);
+      }
+      if (body.last_run) lastRun=body.last_run;
+      return {ok:true,json:async()=>({room:id})};
+    }
+    assert.equal(path,'/api/final-room/'+id);
+    assert.equal(options.method,'GET');
+    assert.equal(options.credentials,'omit');
+    const count = new Set([...events.values()].map(e=>e.sample_key)).size;
+    return {ok:true,json:async()=>({live:{sample_count:19+count,added_count:count,events:[...events.values()].map(e=>({event:e.event})),last_run_count:lastRun?.total || 0}})};
+  };
+  const origin='https://test.invalid';
+  const owner=openDemo(new MemoryStorage(),{location:new URL(origin+'/final/'),fetch:transport});
+  const watchUrl=await owner.env.window.DarkOpsDemo.share();
+  assert.equal(watchUrl,origin+'/final/#watch='+id);
+  const external=openDemo(new MemoryStorage(),{location:new URL(watchUrl),fetch:transport});
+  const observer=await external.call('api/load');
+  assert.equal(observer.role,'observer');
+  assert.deepEqual(observer.scenarios,[]);
+  assert.equal(observer.live.sample_count,19);
+  assert.equal(Object.values(observer.capabilities).some(Boolean),false);
+  const r=await owner.analyze('sc_normal_faq');
+  const privateText='합성 메모 TEST-NOT-FOR-OBSERVERS';
+  await owner.call('api/evals',{review_id:r.review_id,human_verdict:'EDITED',tone:'easy',edited_reply:privateText});
+  const next=await external.call('api/evals/live');
+  assert.equal(next.sample_count,20);
+  assert.equal(next.events[0].event,'EDITED');
+  assert.equal(JSON.stringify(sent).includes(privateText),false);
+  await assert.rejects(external.call('api/evals/run',{}),/403/);
+  await assert.rejects(external.call('api/cases'),/403/);
+  await assert.rejects(external.env.window.DarkOpsDemo.share(),/403/);
+  await owner.call('api/evals/run',{});
+  assert.equal((await external.call('api/evals/live')).last_run_count,20);
+});
+
+test('tone variants retain the verified general and SP ticket conditions and source', async () => {
+  const {analyze,call} = openDemo();
+  const result = await analyze('sc_normal_faq');
+  assert.equal(result.decision,'AUTO_DRAFT_READY');
+  assert.deepEqual(Object.keys(result.tone_options).sort(),['easy','polite','standard']);
+  const wordings = [];
+  for (const tone of ['easy','standard','polite']) {
+    const out = await call('api/cases/'+result.review_id+'/copy',{tone});
+    assert.equal(out.kind,'draft');
+    assert.equal(out.tone,tone);
+    assert.equal(out.text,result.tone_options[tone]);
+    assert.match(out.text,/SP/);
+    assert.match(out.text,/레어 이상/);
+    assert.ok(out.text.includes(result.evidence[0].url));
+    wordings.push(out.text);
+  }
+  assert.equal(new Set(wordings).size,3);
+  assert.equal(result.evidence[0].article_id,'16024185050265');
+  await assert.rejects(call('api/evals',{review_id:result.review_id,human_verdict:'EDITED',
+    tone:'polite',edited_reply:result.tone_options.polite}),/422/);
+});
+
+test('all four risk examples remain locked; approved interim wording is fixed and adds one input', async () => {
+  const {analyze,call} = openDemo();
+  for (const id of ['sc_edge1_minor','sc_edge2_drift','sc_edge3_vip','sc_edge4_unknown_ip']) {
+    const r = await analyze(id);
+    assert.equal(r.copy_lock,true);
+    assert.equal(r.tone_locked,true);
+    assert.equal(r.public_reply,'');
+    assert.deepEqual(r.tone_options,{});
+    await assert.rejects(call('api/cases/'+r.review_id+'/copy',{tone:'easy'}),/409/);
+    if (id !== 'sc_edge1_minor') continue;
+    const approve = {action:'approve_interim',reason:'담당자 연습 확인',unused_confirmed:true};
+    const base = 'api/cases/'+r.review_id;
+    await assert.rejects(call(base+'/decision',{...approve,unused_confirmed:false}),/422/);
+    const decision = await call(base+'/decision',approve);
+    assert.equal(decision.workflow_state,'interim_approved');
+    assert.equal(decision.tone_locked,true);
+    const duplicate = await call(base+'/decision',approve);
+    assert.equal(duplicate.resolved_at,decision.resolved_at);
+    const interim = await call(base+'/copy',{});
+    assert.equal(interim.kind,'interim');
+    assert.equal(interim.text,decision.interim_preview);
+    await assert.rejects(call(base+'/copy',{tone:'polite'}),/409/);
+    await assert.rejects(call('api/evals',{review_id:r.review_id,human_verdict:'EDITED',edited_reply:'수정'}),/409/);
+    await assert.rejects(call('api/evals',{review_id:r.review_id,human_verdict:'APPROVED',tone:'easy'}),/409/);
+    await call('api/evals',{review_id:r.review_id,human_verdict:'APPROVED'});
+    const now = await call('api/evals/live');
+    assert.equal(now.sample_count,20);
+    assert.deepEqual(now.events.map(e=>e.sample_no),[20,20]);
+    assert.equal((await call('api/evals/run',{})).live.last_run.passed,20);
+  }
+});
+
+test('offline nonsensical inquiry refuses generation and cannot enter a decision/approval queue', async () => {
+  const {call} = openDemo();
+  const unexpected = await call('api/analyze',{text:'달팽이의 우주 정거장에 행운을 몇 톤 보내나요?',service:'Pokecolo',lang:'KO'});
+  assert.equal(unexpected.decision,'NO_EVIDENCE');
+  assert.equal(unexpected.workflow_state,'refused');
+  assert.equal(unexpected.public_reply,'');
+  assert.deepEqual(unexpected.evidence,[]);
+  assert.deepEqual(unexpected.tone_options,{});
+  await assert.rejects(call('api/cases/'+unexpected.review_id+'/copy',{}),/409/);
+  assert.equal((await call('api/cases')).items.length,0);
+  assert.equal((await call('api/evals/live')).sample_count,19);
+});
+
+test('JA and EN excerpts and links match packaged source; ES indicates unavailable; Slack/Jira are drafts', async () => {
+  const {call} = openDemo();
+  const db = new DatabaseSync(fileURLToPath(new URL('ensapia_cx.db',root)),{readOnly:true});
+  try {
+    const en = await call('api/localization/edge2?target=EN');
+    for (const part of [en.source,en.target]) {
+      const article = db.prepare('SELECT url,body FROM docs WHERE tenant=? AND lang=? AND article_id=? AND has_body=1').get(part.tenant,part.locale,part.article_id);
+      assert.ok(article);
+      assert.equal(part.available,true);
+      assert.equal(article.url,part.url);
+      assert.equal(new URL(part.url).hostname,part.tenant);
+      assert.ok(part.quote && article.body.includes(part.quote));
+      assert.equal(createHash('sha256').update(part.quote).digest('hex'),part.paragraph_hash);
+    }
+    assert.notEqual(en.source.tenant,en.target.tenant);
+    assert.equal(en.comparison.approved_policy_verified,false);
+    const es = await call('api/localization/edge2?target=ES');
+    assert.equal(es.target.locale,'ES');
+    assert.equal(es.target.available,false);
+    assert.equal(es.target.quote,'');
+    assert.equal(es.target.url,'');
+    assert.equal(es.comparison.state,'missing_target');
+    for (const diff of [en,es]) {
+      assert.equal(diff.ticket.draft_only,true);
+      assert.ok(diff.ticket.jira.includes(diff.source.article_id));
+      assert.ok(diff.ticket.slack.includes(diff.source.tenant));
+    }
+  } finally { db.close(); }
+});
+
+test('public demo exports only public metadata, reviewed snippets and synthetic examples', async () => {
+  const {call,data,env} = openDemo();
+  const catalogue = env.window.ENSAPIA_PUBLIC_INDEX.docs;
+  assert.equal(catalogue.length,738);
+  assert.ok(catalogue.every(d=>['legal','faq'].includes(d.doc_type) && !Object.hasOwn(d,'body')));
+  const text = JSON.stringify(data);
+  for (const privateMarker of ['ltv_30d_krw','past_refund_note','past_refund_cnt','paid_currency',
+    'internal_note','UID-9012','UID-3301','UID-7740','#legal-jp-billing','#ip-collab-license']) {
+    assert.equal(text.includes(privateMarker),false,privateMarker);
+  }
+  assert.equal((await call('api/load')).role,'demo');
+  const report = await call('api/evals/stress');
+  assert.deepEqual(report.profiles.map(p=>[p.retained,p.total,p.rate]),[[16,19,84.2],[18,19,94.7]]);
+  assert.deepEqual([report.presets.passed,report.presets.total],[5,5]);
+  // Recompute the regression card from the archived snapshot flags, don't echo its expected result.
+  const normal = data.panel.find(r=>r.expected==='AUTO_DRAFT_READY');
+  normal.has_verified_evidence=false;
+  assert.equal((await call('api/evals/run',{})).golden.failed,1);
+});

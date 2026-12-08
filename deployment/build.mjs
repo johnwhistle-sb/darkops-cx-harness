@@ -1,0 +1,30 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const project = path.dirname(here);
+const publicFiles = [
+  'index.html','fallback_index.js','assets/desk.css','assets/desk.js',
+  'assets/i18n.js','assets/demo-data.js','assets/demo.js'
+];
+
+export async function build(file = path.join(here,'dist/server/index.js')) {
+  const assets = {};
+  for (const name of publicFiles) {
+    const type = name.endsWith('.html') ? 'text/html' : name.endsWith('.css') ? 'text/css' : 'application/javascript';
+    const asset = [type + '; charset=utf-8', await fs.readFile(path.join(project,name),'utf8')];
+    assets['/final/' + name] = asset;
+    if (name === 'index.html') assets['/final/'] = asset;
+  }
+  const modules = await Promise.all(['http.js','final-room.js','entry.js'].map(name =>
+    fs.readFile(path.join(here,'worker',name),'utf8')));
+  const source = ['const ASSETS = ' + JSON.stringify(assets) + ';', ...modules].join('\n');
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  await fs.writeFile(file,source,'utf8');
+  return file;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  console.log(await build());
+}

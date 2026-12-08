@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+runtime/
+eval_loop*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
+.darkops-build-*.db
+.catalog-*
+.DS_Store

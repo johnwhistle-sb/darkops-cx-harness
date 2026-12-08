@@ -1,0 +1,17 @@
+{
+  "file": "hsd_ja_articles.jsonl",
+  "archive": "엔세이피아_CX_전체_통합자료집_최종완전판.zip",
+  "archive_sha256": "8ed6c6d2fd5451a6e30c75b38b1c89177bdb4a06b5cfabe30c53584fb026f8fc",
+  "archive_member": "엔세이피아_CX_전체_통합자료집/06_미확보항목_보완조사_및_추가자료/data/faq_ja_articles.jsonl",
+  "member_sha256": "1f7653ae4f761d04e483a1b16490e4fe8bcab5f43d036da5e90ca66c07267148",
+  "match_fields": [
+    "service",
+    "tenant",
+    "locale",
+    "id",
+    "title",
+    "url"
+  ],
+  "source": "https://sweetdays.zendesk.com/hc/ja",
+  "rows": 57
+}

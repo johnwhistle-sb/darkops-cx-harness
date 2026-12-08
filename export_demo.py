@@ -1,0 +1,64 @@
+"""Export public excerpts and synthetic review fixtures for the independent browser demo."""
+
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+import app as domain
+from benchmark_stress import stress_report
+from localization import edge2
+
+ROOT = Path(__file__).resolve().parent
+
+
+def fixture(client, sample, *, uid=""):
+    data = {**sample, "uid": uid, "input_type": sample["type"]}
+    reply = client.post("/api/analyze",json=data)
+    if reply.status_code != 200:
+        raise RuntimeError(f"Failed to export {sample.get('id')}: {reply.status_code}")
+    result = reply.get_json()
+    raw = domain.run_abstention_pipeline(data["text"],service=data["service"],lang=data["lang"],
+                                         input_type=data["type"],uid=uid)
+    fields = ("decision","risk_code","workflow_state","copy_kind","copy_lock","minor_override",
+              "requires_unused_confirmation","tone_locked","tone_options","public_reply","detected_service",
+              "owner_code","service","lang","drift")
+    item = {k:result[k] for k in fields if k in result}
+    item["evidence"] = [{k:d[k] for k in ("id","article_id","doc_type","title","url","tenant","service","lang","snip")
+                        if k in d} for d in result.get("evidence",[]) if d.get("doc_type")=="faq"]
+    item["interim_preview"] = raw.get("interim_reply","") if item["workflow_state"]=="pending" else ""
+    item["owner"] = {"code":item.get("owner_code","")}
+    item["template"] = None
+    return item
+
+
+def generate():
+    with tempfile.TemporaryDirectory() as tmp, patch.object(domain,"EVAL_DB",str(Path(tmp)/"demo.sqlite3")):
+        client = domain.app.test_client()
+        load = client.get("/api/load").get_json()
+        examples, scenarios = {}, []
+        originals = {s["id"]:s for s in domain.SAMPLE_SCENARIOS}
+        for row in load["scenarios"]:
+            spec = {k:row[k] for k in ("id","title","type","lang","service","text")}
+            if spec["id"] == "sc_edge3_vip":
+                spec["title"] = "[엣지3] 기기 변경 후 유료 재화 문의"
+            value = fixture(client,spec,uid=originals[row["id"]].get("uid",""))
+            if value["workflow_state"] == "pending" and not value["interim_preview"]:
+                raise ValueError("Pending fixture is missing its reviewed intermediate reply")
+            examples[spec["id"]] = value
+            scenarios.append(spec)
+        panel = []
+        for number, (kind,svc,lang,text,expected,trap) in enumerate(domain.GOLDEN_REGRESSION_SUITE,1):
+            s=dict(type=kind,service=svc,lang=lang,text=text)
+            r=fixture(client,s)
+            panel.append(dict(id=number,title=text[:96],input_type=kind,service=svc,lang=lang,
+                              expected=expected,is_trap=bool(trap),risk=r["risk_code"],state=r["workflow_state"],
+                              has_verified_evidence=bool(r["evidence"]),copy_lock=r["copy_lock"]))
+        return dict(version=1, scenarios=scenarios, examples=examples, panel=panel,
+                    stats=dict(total=load["stats"]["total"],visible_total=738,stale_cnt=0),
+                    stress=stress_report(domain),diff={k:edge2(domain,k) for k in ("EN","ES")})
+
+
+if __name__=="__main__":
+    data=generate()
+    (ROOT/"assets/demo-data.js").write_text("window.DARKOPS_DEMO_DATA="+json.dumps(data,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")

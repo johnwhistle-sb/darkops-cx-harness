@@ -1,0 +1,47 @@
+[
+  {
+    "article_id": "SOP-REFUND-01", "doc_type": "internal_sop", "service": "HelloKittySweetDays", "lang": "KO",
+    "title": "[시연용 SOP] 보호자 결제 문의의 검토 항목",
+    "body": "환불·미성년 결제 분쟁에서 스토어, 청구 시각, 재화 소비 상태, 보호자 확인 절차를 담당자가 점검한다. 체크 항목을 채워도 환불이나 예외 복구가 승인되지는 않는다."
+  },
+  {
+    "article_id": "SOP-IP-SANRIO-02", "doc_type": "internal_sop", "service": "LivlyIsland", "lang": "KO",
+    "title": "[시연용 SOP] 협업 캐릭터와 2차창작 권리 검토",
+    "body": "팬아트·굿즈·통판 문의에서 작품명, 사용 매체와 판매 여부를 확인해 해당 계약의 승인 범위를 요청한다. 캐릭터가 목록에 없어도 상업적 이용 가능 여부는 보류한다."
+  },
+  {
+    "article_id": "SOP-GACHA-03", "doc_type": "internal_sop", "service": "HelloKittySweetDays", "lang": "EN",
+    "title": "[DEMO SOP] Comparing Happy Bag banners and rate tables",
+    "body": "Record the banner language, market, item, event period and version shown in the app. Ask the localization owner for the approved rate table and scope. Differences between locales alone do not establish an error or determine a rate."
+  },
+  {
+    "article_id": "SOP-COMPLIANCE-04", "doc_type": "internal_sop", "service": "PokecoloTwin", "lang": "JA",
+    "title": "【デモ用SOP】利用規約と運営法人の表記確認",
+    "body": "利用規約の対象サービス、地域、効力発生日、運営法人の記載を照合する。複数の法人名が見つかった場合は、適用される文書を担当者に確認する。"
+  },
+  {
+    "article_id": "TPL-REFUND-01", "doc_type": "offline_template", "service": "HelloKittySweetDays", "lang": "KO",
+    "title": "[시연용 오프라인 템플릿] 결제·환불 확인 접수",
+    "body": "문의하신 결제 건의 청구 및 사용 상태를 확인하겠습니다. 이용하신 스토어와 발생 일시를 알려 주세요. 환불 가능 여부는 해당 절차와 근거를 확인한 뒤 안내하겠습니다."
+  },
+  {
+    "article_id": "TPL-GACHA-02", "doc_type": "offline_template", "service": "HelloKittySweetDays", "lang": "EN",
+    "title": "[DEMO offline template] Untranslated Happy Bag banner and drop rates",
+    "body": "Thank you for flagging the banner. Which language, Happy Bag and event period did you see? We will check the applicable wording and rate table before confirming the details."
+  },
+  {
+    "article_id": "TPL-IP-03", "doc_type": "offline_template", "service": "LivlyIsland", "lang": "KO",
+    "title": "[시연용 오프라인 템플릿] 팬아트·굿즈 이용 범위 확인",
+    "body": "문의하신 작품과 제작·판매 방식에 적용되는 권리 범위를 확인하겠습니다. 사용하려는 캐릭터와 매체, 판매 목적을 알려 주세요."
+  },
+  {
+    "article_id": "TPL-TRANSFER-04", "doc_type": "offline_template", "service": "PokecoloTwin", "lang": "JA",
+    "title": "【デモ用オフライン文案】機種変更と有償アイテムの確認",
+    "body": "機種変更後の反映状況を確認いたします。変更前後のOSと、表示を確認されたアイテム名をお知らせください。個別の引き継ぎ・復旧可否については担当者が確認します。"
+  },
+  {
+    "article_id": "TPL-GENERAL-05", "doc_type": "offline_template", "service": "ENSAPIA", "lang": "KO",
+    "title": "[시연용 오프라인 템플릿] 일반 문의 추가 확인",
+    "body": "문의해 주셔서 감사합니다. 이용하시는 서비스와 확인이 필요한 화면 또는 상황을 알려 주시면 담당자가 안내 근거를 확인하겠습니다."
+  }
+]
