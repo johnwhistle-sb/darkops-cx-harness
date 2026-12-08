@@ -140,9 +140,146 @@
     const name=localizedOwner(row), hours=String(row?.owner?.sla || '').match(/\d+/)?.[0];
     return [name,hours?t('demoDeadline',hours+' h'):''].filter(Boolean).join(' · ');
   }
+  function evidenceRequestView(row) {
+    const req = row && row.evidence_request;
+    if (!req || row.workflow_state !== 'pending' || observer()) return null;
+    const fieldText = key => dictionary['evidence.field.' + key] ? t('evidence.field.' + key) : '';
+    const known = list(req.known).map(pair => {
+      const label = fieldText(pair?.field);
+      return label && (typeof pair.value === 'string' || typeof pair.value === 'number') ? label + ' · ' + pair.value : '';
+    }).filter(Boolean);
+    const missing = list(req.missing).map(fieldText).filter(Boolean);
+    const nextKey = 'evidence.next.' + req.next_action;
+    const next = dictionary[nextKey] ? t(nextKey) : '';
+    const source = req.source;
+    const href = allowedUrl(source?.url);
+    const origin = source?.usage === 'verified_claim' ? t('evidence.verified') : t('evidence.reference');
+    const sources = href && source?.title ? [{title:origin + ' · ' + source.title, url:href,
+      identity:[source.tenant,source.article_id].filter(Boolean).join(' / '),
+      quoteHash:/^[a-f0-9]{64}$/i.test(source.quote_hash || '') ? source.quote_hash : ''}] : [];
+    return { known, missing, next, owner:localizedOwner({owner_code:req.owner_code}) || '',
+      receipt:typeof req.reference === 'string' ? req.reference : '', sources };
+  }
+
+  function handoffView(row) {
+    if (!row || observer() || row.workflow_state !== 'pending' || ['NO_EVIDENCE','SILENT_NOOP'].includes(row.decision)) return null;
+    const view = evidenceRequestView(row);
+    return view && (view.missing.length || view.next) ? view : null;
+  }
+  function handoffRequestText(view) {
+    const out = [t('handoff.reqHead')];
+    const group = (label,items) => { if (items.length) out.push('',label+':',...items.map(item => '- '+item)); };
+    if (view.receipt) out.push(t('handoff.reqReceipt',view.receipt));
+    if (view.owner) out.push(t('handoff.owner')+': '+view.owner);
+    group(t('handoff.known'),view.known);
+    group(t('handoff.missing'),view.missing);
+    if (view.next) out.push('',t('handoff.next')+':',view.next);
+    group(t('handoff.sources'),view.sources.map(source => [source.title, source.identity, allowedUrl(source.url),
+      source.quoteHash ? 'SHA-256 ' + source.quoteHash : ''].filter(Boolean).join(' · ')));
+    out.push('',t('handoff.reqFoot'));
+    return out.join('\n');
+  }
+  function handoffSource(source) {
+    const li = make('li'), href = allowedUrl(source.url), label = source.title || href;
+    if (!href) { li.textContent = label; return li; }
+    const link = make('a',label,'doc-link');
+    link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    li.append(link);
+    return li;
+  }
+  // prefix is the section id: 'handoff' (CS result) or 'reviewHandoff' (reviewer form).
+  function renderHandoff(prefix, row) {
+    const view = handoffView(row), box = $(prefix);
+    const caseKey = view ? [row.review_id || view.receipt,ui].join('|') : '';
+    if (box.dataset.caseKey !== caseKey) { box.dataset.caseKey = caseKey; text(prefix+'Status',''); $(prefix+'Preview').open = false; }
+    box.hidden = !view;
+    const groups = {
+      Known: list(view?.known).map(item => make('li',item)),
+      Missing: list(view?.missing).map(item => make('li',item)),
+      Sources: list(view?.sources).map(handoffSource)
+    };
+    for (const [part,nodes] of Object.entries(groups)) { $(prefix+part).replaceChildren(...nodes); hidden(prefix+part+'Row',!nodes.length); }
+    for (const [part,value] of [['Owner',view?.owner],['Next',view?.next],['Receipt',view?.receipt]]) { text(prefix+part,value); hidden(prefix+part+'Row',!value); }
+    $(prefix+'Text').value = view ? handoffRequestText(view) : '';
+    $(prefix+'Copy').disabled = !view;
+  }
+  // Copies the internal request only. It calls no API, sends nothing and leaves the customer-reply lock alone.
+  async function copyHandoff(prefix) {
+    const box = $(prefix), field = $(prefix+'Text'), value = field.value, caseKey = box.dataset.caseKey;
+    if (box.hidden || !value) return;
+    let copied = false;
+    try { await navigator.clipboard.writeText(value); copied = true; }
+    catch {
+      if (box.dataset.caseKey !== caseKey) return;
+      $(prefix+'Preview').open = true; field.focus(); field.select();
+      try { copied = document.execCommand('copy'); } catch {}
+    }
+    if (box.dataset.caseKey !== caseKey) return;
+    $(prefix+'Status').dataset.tone = copied ? 'ok' : 'warn';
+    text(prefix+'Status',t(copied ? 'handoff.copied' : 'handoff.manual'));
+  }
+  const rightsFields = ['market','use','channel','date'];
+  const rightsValues = {market:['JP','KR'], use:['in_app_display','sale'], channel:['game_banner','online_shop']};
+  function rightsText(value) {
+    return value && dictionary['rights.' + value] ? t('rights.' + value) : value || t('rights.unknown');
+  }
+  function renderRightsScope(host, row) {
+    const eligible = row && row.workflow_state === 'pending' && row.risk_code === 'IP_LICENSE' && !observer();
+    host.hidden = !eligible;
+    if (!eligible) { host.dataset.view = ''; host.replaceChildren(); return; }
+    const view = String(row.review_id || '') + ':' + ui;
+    if (host.dataset.view === view) return;
+    host.dataset.view = view;
+    const details = make('details', undefined, 'rights-scope'), summary = make('summary',t('rights.heading'));
+    const body = make('div',undefined,'rights-body'), fields = make('div',undefined,'rights-fields');
+    const status = make('p',undefined,'rights-status'), rows = make('table',undefined,'rights-results'), grant = make('p',undefined,'rights-ref');
+    status.setAttribute('role','status'); status.setAttribute('aria-live','polite');
+    const inputs = {};
+    const defaults = {market:'KR',use:'sale',channel:'online_shop',date:'2026-12-09'};
+    for (const field of rightsFields) {
+      const label = make('label'), control = make(field==='date' ? 'input' : 'select');
+      label.append(make('span',rightsText(field)));
+      if (field==='date') control.type='date';
+      else for (const val of ['',...rightsValues[field]]) control.append(new Option(val ? rightsText(val) : t('rights.unknown'),val));
+      control.value=defaults[field];control.dataset.scope=field;inputs[field]=control;
+      label.append(control);fields.append(label);
+    }
+    body.append(make('p',t('rights.fixture'),'rights-fixture'),fields,status,rows,grant);
+    details.append(summary,body);host.replaceChildren(details);
+    let version=0;
+    async function compare() {
+      const seq=++version;
+      const params=new URLSearchParams({asset:'ribbon-fox'});
+      for(const field of rightsFields)params.set(field,inputs[field].value);
+      rows.replaceChildren();grant.textContent='';status.textContent=t('working');status.dataset.scopeStatus='loading';
+      try {
+        const result=await request('api/rights/check?'+params);
+        if(seq!==version || !details.isConnected || host.dataset.view!==view)return;
+        if(!result.fixture || result.changes_case!==false || !['within','outside','incomplete'].includes(result.status))throw new Error(t('failed'));
+        status.textContent=t('rights.'+result.status);status.dataset.scopeStatus=result.status;
+        const head=rows.createTHead().insertRow();
+        for(const label of ['field','requested','permitted','verdict']) {
+          const th=make('th',t('rights.'+label)); th.scope='col';head.append(th);
+        }
+        const tbody=rows.createTBody();
+        for (const check of list(result.checks)) {
+          const item=tbody.insertRow();item.dataset.match=check.status;
+          const field=make('th',rightsText(check.field));field.scope='row';
+          item.append(field,make('td',rightsText(check.requested)),make('td',rightsText(check.permitted)),
+            make('td',rightsText(check.status),'rights-check-state'));
+        }
+        grant.textContent=t('rights.grantRef')+' · '+String(result.grant?.ref || '');
+      } catch(err) {
+        if(seq===version && details.isConnected) {status.dataset.scopeStatus='unavailable';status.textContent=t('rights.unavailable');}
+      }
+    }
+    details.addEventListener('toggle',()=>{if(details.open)compare();}); fields.addEventListener('change',compare);
+  }
   function renderResult() {
     const d = state.result;
     hidden('result',!d);
+    renderHandoff('handoff',d);
+    renderRightsScope($('csRights'),d);
     if (!d) return;
     const refused=d.decision==='NO_EVIDENCE';
     $('result').classList.toggle('refused',refused); hidden('refusalNote',!refused); hidden('replyBlock',refused);
@@ -153,7 +290,7 @@
     text('reason',[d.minor_override?t('minorFlag'):reason,d.copy_kind==='interim'?t('interim'):''].filter(Boolean).join(' · '));
     hidden('reason',!$('reason').textContent);
     const own = d.owner || d.owner_code ? ownerDisplay(d) : '';
-    text('assignment',own); hidden('assignment',!own);
+    text('assignment',own); hidden('assignment',!own || !!handoffView(d));
     const drift=d.drift;
     const compared=drift?.values ? Object.entries(drift.values).map(([locale,value])=>locale+' '+value).join(' / ') : '';
     const driftLine=drift && drift.state && drift.state!=='not_applicable' ? [t(drift.state),drift.field,compared,list(drift.missing_locales).length?t('missingLocales',drift.missing_locales.join(', ')):''].filter(Boolean).join(' · ') : '';
@@ -257,6 +394,8 @@
   }
   function renderCase() {
     const item=state.selected;hidden('reviewForm',!item);
+    renderHandoff('reviewHandoff',item);
+    renderRightsScope($('opsRights'),item);
     if(!item)return;
     hidden('compareReview',!hasBannerComparison(item));
     text('reviewRef',[printableId(item),t(item.workflow_state)].join(' · '));
@@ -559,6 +698,7 @@
     $('caseForm').addEventListener('submit',analyze);
     $('reply').addEventListener('input',()=>{state.edits=$('reply').value;$('copy').disabled=!state.edits.trim() || state.result?.copy_kind!=='draft';});
     $('copy').addEventListener('click',copyResult);$('refresh').addEventListener('click',refreshResult);
+    for(const prefix of ['handoff','reviewHandoff'])$(prefix+'Copy').addEventListener('click',()=>copyHandoff(prefix));
     for(const button of document.querySelectorAll('[data-tone-choice]'))button.addEventListener('click',()=>chooseTone(button.dataset.toneChoice));
     for(const id of ['compareBanner','compareReview'])$(id).addEventListener('click',e=>openDiff(e.currentTarget));
     $('diffClose').addEventListener('click',()=>$('diffDrawer').close());
@@ -594,6 +734,30 @@
     }
     state.pane=state.load?.role==='ops'?'ops':state.load?.role==='hq'?'eng':'cs';
     bind();renderChrome();renderResult();renderCase();
+    const rightsEntry=state.demo && !observer() && can('analyze') && new URL(location.href).searchParams.get('case')==='rights';
+    if(rightsEntry){
+      $('preset').value='sc_edge4_unknown_ip';
+      if($('preset').value){
+        $('preset').dispatchEvent(new Event('change'));
+        const receiptKey='darkops-rights-practice-entry';
+        let restored=false;
+        try {
+          const previous=sessionStorage.getItem(receiptKey);
+          if(previous && /^[a-f0-9]{24}$/.test(previous)) {
+            const report=await request('api/cases/'+safeId(previous));
+            if(report.workflow_state==='pending' && report.risk_code==='IP_LICENSE' && report.case_text===$('caseText').value) {
+              acceptResult(report);restored=true;
+            }
+          }
+        } catch { /* This browser may have started a new exercise. */ }
+        if(!restored){
+          await analyze({preventDefault(){}});
+          if(state.result?.review_id)try{sessionStorage.setItem(receiptKey,state.result.review_id);}catch{}
+        }
+        const panel=$('csRights').querySelector('details');
+        if(panel){panel.open=true;panel.scrollIntoView({block:'start'});}
+      }
+    }
     if(!observer())await search();
     if(state.pane==='ops')await loadQueue();
     if(state.pane==='eng')await loadEval(false);

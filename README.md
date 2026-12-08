@@ -1,5 +1,15 @@
 # ENSAPIA Dark-Ops CX 검증 하네스 · 최종 시연판
 
+[IP 범위 대조 시연](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=rights) · [현재 배포 버전·커밋](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/release.json) · [GitHub 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases) · [현장 검증 기준](docs/field-pilot.md)
+
+### v1.1 · 한 번의 권리 확인 요청
+
+상담원과 지정 담당자는 같은 검토 번호에서 문의의 서비스·언어, 근거가 된 문서, 승인본에서 확인할 항목, 다음 행동을 읽고 요청 메모를 복사한다. 문서가 참고자료인 경우 별도 표시한다. 공개 FAQ·게임 내 용어·접수 번호로 실제 IP 계약의 사용 권한을 추정하지 않는다.
+
+IP 사례에는 가상 자산 리본여우의 승인 범위 대조가 있다. 일본 게임 배너에 쓰는 조건과 한국 온라인 상점에서 판매하는 요청을 비교해 자산, 시장, 용도, 채널, 날짜를 각각 살핀다. 모두 일치해도 고객 회신은 담당자의 확인 절차를 따른다. 배포한 공개 시연에는 이 가상 자료만 들어간다.
+
+로컬 본사 또는 IP 담당 세션에서는 `POST /api/rights/check`에 `request`와 `grants`를 JSON으로 전달해 정규화된 범위를 읽기 전용으로 검사할 수 있다. 요청은 `asset, market, use, channel, date`, 승인 행은 `ref, asset, market, use, channel, start, end`를 쓴다. 날짜 형식은 YYYY-MM-DD이며 양 끝 날짜를 포함한다. 각 행은 하나의 권리 범위다. 참조가 없거나 기간을 확인할 수 없으면 완전 일치로 처리하지 않는다. 입력은 저장하지 않으며 결과를 고객 회신 허가로 사용하지 않는다. [버전 배포 절차](docs/release-operations.md)
+
 게임 CX 상담원이 문의의 근거를 찾고, 확정하기 어려운 답변을 한 명의 담당 역할에 넘기는 로컬 시연 도구다. BPO 상담원, 지정 승인 담당자, 본사 평가 담당자는 같은 검토 번호를 사용한다. 원문과 지식 색인은 보관본이며 계정 프로필·DRI·SLA는 시연 데이터다. [발표안 검토와 2분 시연 순서](발표검토.md)
 
 ## 결승 시연 · 새 브라우저로 시작

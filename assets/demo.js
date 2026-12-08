@@ -100,12 +100,41 @@
     return {evals:[],golden:g,kpi:basicMetrics(),live:live()};
   }
   function stored(id) {return get('case:'+id)||error('404');}
+  function evidencePacket(r) {
+    const [next_action,missing]=data.request_rules[r.risk_code]||data.request_rules[r.decision]||data.request_rules.default;
+    const known=[['service',r.service],['language',r.lang]].filter(([,value])=>value).map(([field,value])=>({field,value}));
+    const first=(r.evidence||[]).find(e=>e.url && ['faq','legal'].includes(e.doc_type));
+    const source=first?{...Object.fromEntries(['title','url','article_id','tenant'].map(k=>[k,first[k]||''])),
+      usage:'verified_claim',quote_hash:first.quote_hash||''}:(r.context_source||null);
+    if (source) known.push({field:'source',value:source.title});
+    return {owner_code:r.owner_code||'',known,missing:[...missing],next_action,source,reference:r.review_id||''};
+  }
+  function demoRights(params) {
+    const request={...data.rights.request}, grant={...data.rights.grant};
+    for(const [field,value] of params) {
+      if(!Object.hasOwn(request,field) || value.length>160)error('400');
+      request[field]=value.trim();
+    }
+    if(request.date){
+      const value=request.date, d=new Date(value+'T00:00:00Z');
+      if(!/^\d{4}-\d\d-\d\d$/.test(value)||value.startsWith('0000')||Number.isNaN(+d)||d.toISOString().slice(0,10)!==value)error('400');
+    }
+    const checks=Object.entries(request).map(([field,requested])=>{
+      const isDate=field==='date', permitted=isDate?grant.start+' / '+grant.end:grant[field];
+      const match=isDate?grant.start<=requested && requested<=grant.end:permitted===requested;
+      return {field,status:!requested?'missing':match?'match':'mismatch',requested,permitted};
+    });
+    const status=checks.some(c=>c.status==='mismatch')?'outside':checks.some(c=>c.status==='missing')?'incomplete':'within';
+    return {status,request,grant,checks,fixture:true,changes_case:false,provenance:'synthetic_fixture',
+      missing_record_fields:[],rows:[{status,grant,checks,missing_record_fields:[]}]};
+  }
   function api(path,body) {
     const url=new URL(path,'https://exercise.invalid/'), p=url.pathname;
     if(p==='/api/load')return {role:'demo',owner_code:'',stats:data.stats,capabilities:{analyze:true,approve:true,eval:true,quarantine:false},
       scenarios:data.scenarios,evals:[],initial_docs:[],dri_routing:[],golden:goldens(),eval_kpi:basicMetrics(),
       live:live(),demo_storage:storage?'browser':'memory'};
     if(p==='/api/localization/edge2')return copy(data.diff[url.searchParams.get('target')||'ES']||error('400'));
+    if(p==='/api/rights/check')return body?error('403'):demoRights(url.searchParams);
     if(p==='/api/evals/stress')return copy(data.stress);
     if(p==='/api/evals/live')return live();
     if(p==='/api/evals/run')return replay();
@@ -246,6 +275,7 @@
       if(published && get('room') && (body||path==='api/evals/live')) {
         try{await transmit(false);}catch{/* Keep the local receipt; the next refresh retries. */}
       }
+      if(result?.review_id && result.decision)result.evidence_request=evidencePacket(result);
       return result;
     }
   };

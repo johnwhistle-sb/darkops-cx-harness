@@ -21,6 +21,7 @@ from cx_policy import reply_tones
 from functools import lru_cache
 from benchmark_stress import stress_report
 from localization import edge2
+from evidence_handoff import compare_scope, demo_check, evidence_request
 from review_store import add_replay_event, connect_state, evaluation_summary, live_summary, now, read_golden, replay_run
 
 
@@ -121,6 +122,22 @@ def register(app, domain):
             abort(400,description="invalid_comparison_locale")
         return jsonify(edge2(domain,target))
 
+    @app.route("/api/rights/check", methods=["GET","POST"])
+    def check_rights():
+        # GET uses only the published fictional grant. A local designated reviewer may compare
+        # their own normalized scope rows without persisting them or unlocking a ticket.
+        if request.method=="POST":
+            guard("ops","hq")
+            if role()=="ops" and app.config["DESK_OWNER"]!="IP_LICENSE":
+                abort(403,description="role_required")
+            data = payload()
+        try:
+            if request.method=="GET":
+                return jsonify(demo_check(request.args.to_dict()))
+            return jsonify(compare_scope(data.get("request"), data.get("grants")))
+        except ValueError:
+            abort(400,description="invalid_rights_scope")
+
     @lru_cache(maxsize=1)
     def reference_stress(path, snapshot_time):
         return stress_report(domain)
@@ -208,7 +225,7 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
         if viewer != "hq":
             # Project explicit fields. Privileged summaries and mock profiles never enter this response.
             safe = {k: raw[k] for k in ("decision","minor_override","detected_service","evidence",
-                                       "public_reply","risk_code","drift","template") if k in raw}
+                                       "public_reply","risk_code","drift","template","context_source") if k in raw}
             safe["evidence"] = [d for d in safe.get("evidence",[]) if d.get("doc_type") in SAFE_TYPE]
             safe["triggered_rules"] = [{"code": r.get("code","")} for r in raw.get("triggered_rules",[])]
             if viewer == "bpo":
@@ -242,6 +259,7 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
                    resolved_at=row["resolved_at"], decision_label=raw.get("decision_label",raw["decision"]))
         options = reply_tones(raw) if kind == "draft" else {}
         raw.update(tone_options=options, tone_locked=not bool(options))
+        raw["evidence_request"] = evidence_request(raw)
         return raw
 
     def run_input(data, kind):
@@ -249,6 +267,18 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
         text = string(data,"text",120000 if kind=="pr_diff" else 12000,True)
         res = domain.run_abstention_pipeline(text, service=svc, lang=lang, input_type=kind,
                                              uid=string(data,"uid",64), include_evidence=True)
+        if (res.get("risk_code")=="UNCONFIRMED_POLICY" and res.get("detected_service")=="HelloKittySweetDays"
+                and res.get("drift",{}).get("field")=="banner_or_rate.approved_version"
+                and res.get("detected_lang") in ("EN","JA")):
+            pair = edge2(domain,"EN")
+            side = pair["source"] if res["detected_lang"]=="JA" else pair["target"]
+            if side["available"]:
+                with closing(domain.get_knowledge_conn()) as k:
+                    doc = k.execute("SELECT id,is_stale FROM docs WHERE tenant=? AND article_id=? AND lang=?",
+                                    (side["tenant"],side["article_id"],side["locale"])).fetchone()
+                if doc and not domain.get_stale_map().get(doc["id"],dict(doc)).get("is_stale"):
+                    res["context_source"] = {**{k:side[k] for k in ("title","url","article_id","tenant")},
+                                             "usage":"reference_only","quote_hash":side["paragraph_hash"]}
         res["case_text"] = text
         return res, svc, lang
 

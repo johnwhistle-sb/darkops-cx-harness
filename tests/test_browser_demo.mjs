@@ -34,6 +34,25 @@ function openDemo(storage = new MemoryStorage(), platform = {}) {
   return {call,analyze,data,env};
 }
 
+test('rights fixture shows exact scope, missing fields and boundary dates without unlocking the case', async () => {
+  const demo=openDemo();
+  const caseRow=await demo.analyze('sc_edge4_unknown_ip');
+  assert.equal(caseRow.evidence_request.reference,caseRow.review_id);
+  assert.equal(caseRow.evidence_request.next_action,'confirm_rights');
+  const external=await demo.call('api/rights/check?market=KR&use=sale&channel=online_shop&date=2026-12-09');
+  assert.deepEqual(external.checks.filter(c=>c.status==='mismatch').map(c=>c.field),['market','use','channel']);
+  for(const [date,status] of [['2026-12-31','within'],['2027-01-01','outside'],['','incomplete']]) {
+    const r=await demo.call('api/rights/check?market=JP&use=in_app_display&channel=game_banner&date='+date);
+    assert.equal(r.status,status);
+    assert.equal(r.changes_case,false);
+  }
+  assert.equal((await demo.call('api/cases/'+caseRow.review_id)).copy_lock,true);
+  const banner=await demo.analyze('sc_edge2_drift');
+  assert.equal(banner.evidence_request.source.usage,'reference_only');
+  assert.equal(banner.evidence_request.source.article_id,'28787283282969');
+  await assert.rejects(demo.call('api/rights/check?date=2026-02-30'));
+});
+
 test('shared exercise views see 19 → 20, distinct input 21, with reproducible reruns and no duplicate samples', async () => {
   const storage = new MemoryStorage();
   const cs = openDemo(storage), viewer = openDemo(storage);

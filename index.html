@@ -53,7 +53,7 @@
         <dd id="metricStale">—</dd>
       </div>
       <div>
-        <dt data-i18n="stats.review">검토 대기</dt>
+        <dt data-i18n="stats.review">상담원 행동 기록</dt>
         <dd id="metricReview">—</dd>
       </div>
       <div>
@@ -105,7 +105,7 @@
             <select id="service" name="service"></select>
           </div>
           <div class="field">
-            <label for="locale" data-i18n="cs.locale.label">지역 · 언어</label>
+            <label for="locale" data-i18n="cs.locale.label">문의 언어</label>
             <select id="locale" name="locale"></select>
           </div>
           <div class="field">
@@ -147,6 +147,52 @@
           </div>
         </dl>
         <button id="compareBanner" class="subtle diff-trigger" type="button" aria-haspopup="dialog" hidden data-i18n="compareBanner">JA · ES/EN 원문 비교</button>
+
+        <div id="csRights" hidden></div>
+        <section id="handoff" class="handoff" aria-labelledby="handoffTitle" hidden>
+          <h4 id="handoffTitle" data-i18n="handoff.title">근거 확인 인계</h4>
+          <dl class="handoff-facts">
+            <div id="handoffKnownRow">
+              <dt data-i18n="handoff.known">확인된 범위</dt>
+              <dd>
+                <ul id="handoffKnown"></ul>
+                <p class="hint" data-i18n="handoff.knownNote">문의 언어는 시장·지역을 뜻하지 않습니다.</p>
+              </dd>
+            </div>
+            <div id="handoffMissingRow" class="handoff-gap">
+              <dt data-i18n="handoff.missing">빠진 근거</dt>
+              <dd><ul id="handoffMissing"></ul></dd>
+            </div>
+            <div id="handoffOwnerRow">
+              <dt data-i18n="handoff.owner">요청 대상</dt>
+              <dd id="handoffOwner"></dd>
+            </div>
+            <div id="handoffNextRow">
+              <dt data-i18n="handoff.next">다음 검토자가 확인할 것</dt>
+              <dd id="handoffNext"></dd>
+            </div>
+            <div id="handoffReceiptRow">
+              <dt data-i18n="handoff.receipt">검토 번호</dt>
+              <dd>
+                <span id="handoffReceipt" class="handoff-receipt"></span>
+                <p class="hint" data-i18n="handoff.receiptNote">조회용 검토 번호입니다. 승인을 뜻하지 않습니다.</p>
+              </dd>
+            </div>
+            <div id="handoffSourcesRow">
+              <dt data-i18n="handoff.sources">참고 원문</dt>
+              <dd><ul id="handoffSources"></ul></dd>
+            </div>
+          </dl>
+          <div class="actions">
+            <button id="handoffCopy" type="button" class="primary" aria-describedby="handoffCopyNote" data-i18n="handoff.copy">내부 근거 요청 복사</button>
+          </div>
+          <p id="handoffStatus" class="feedback" role="status" aria-live="polite"></p>
+          <p id="handoffCopyNote" class="hint" data-i18n="handoff.copyNote">내부 전달용입니다. 자동 전송되지 않으며 고객 안내문이 아닙니다.</p>
+          <details id="handoffPreview" class="handoff-preview">
+            <summary data-i18n="handoff.preview">복사될 요청문 보기</summary>
+            <textarea id="handoffText" name="handoffText" rows="8" readonly aria-label="내부 근거 요청문" data-i18n-aria="handoff.previewAria"></textarea>
+          </details>
+        </section>
 
         <section class="block" aria-labelledby="userContextTitle">
           <h4 id="userContextTitle" data-i18n="cs.userContext.title">이용자 맥락 (권한 확인된 내부 정보)</h4>
@@ -220,6 +266,51 @@
           <h4 data-i18n="ops.review.risk">위험 요약</h4>
           <p id="reviewText" class="signal"></p>
         </div>
+        <div id="opsRights" hidden></div>
+        <section id="reviewHandoff" class="handoff" aria-labelledby="reviewHandoffTitle" hidden>
+          <h4 id="reviewHandoffTitle" data-i18n="handoff.title">근거 확인 인계</h4>
+          <dl class="handoff-facts">
+            <div id="reviewHandoffKnownRow">
+              <dt data-i18n="handoff.known">확인된 범위</dt>
+              <dd>
+                <ul id="reviewHandoffKnown"></ul>
+                <p class="hint" data-i18n="handoff.knownNote">문의 언어는 시장·지역을 뜻하지 않습니다.</p>
+              </dd>
+            </div>
+            <div id="reviewHandoffMissingRow" class="handoff-gap">
+              <dt data-i18n="handoff.missing">빠진 근거</dt>
+              <dd><ul id="reviewHandoffMissing"></ul></dd>
+            </div>
+            <div id="reviewHandoffOwnerRow">
+              <dt data-i18n="handoff.owner">요청 대상</dt>
+              <dd id="reviewHandoffOwner"></dd>
+            </div>
+            <div id="reviewHandoffNextRow">
+              <dt data-i18n="handoff.next">다음 검토자가 확인할 것</dt>
+              <dd id="reviewHandoffNext"></dd>
+            </div>
+            <div id="reviewHandoffReceiptRow">
+              <dt data-i18n="handoff.receipt">검토 번호</dt>
+              <dd>
+                <span id="reviewHandoffReceipt" class="handoff-receipt"></span>
+                <p class="hint" data-i18n="handoff.receiptNote">조회용 검토 번호입니다. 승인을 뜻하지 않습니다.</p>
+              </dd>
+            </div>
+            <div id="reviewHandoffSourcesRow">
+              <dt data-i18n="handoff.sources">참고 원문</dt>
+              <dd><ul id="reviewHandoffSources"></ul></dd>
+            </div>
+          </dl>
+          <div class="actions">
+            <button id="reviewHandoffCopy" type="button" aria-describedby="reviewHandoffCopyNote" data-i18n="handoff.copy">내부 근거 요청 복사</button>
+          </div>
+          <p id="reviewHandoffStatus" class="feedback" role="status" aria-live="polite"></p>
+          <p id="reviewHandoffCopyNote" class="hint" data-i18n="handoff.copyNote">내부 전달용입니다. 자동 전송되지 않으며 고객 안내문이 아닙니다.</p>
+          <details id="reviewHandoffPreview" class="handoff-preview">
+            <summary data-i18n="handoff.preview">복사될 요청문 보기</summary>
+            <textarea id="reviewHandoffText" name="reviewHandoffText" rows="8" readonly aria-label="내부 근거 요청문" data-i18n-aria="handoff.previewAria"></textarea>
+          </details>
+        </section>
         <details id="reportedBlock" hidden>
           <summary data-i18n="ops.reported">접수된 원문 보기</summary>
           <p id="caseReported" class="record"></p>
@@ -335,7 +426,7 @@
           <select id="kbService" name="kbService"></select>
         </div>
         <div class="field">
-          <label for="kbLocale" data-i18n="kb.locale.label">지역 · 언어</label>
+          <label for="kbLocale" data-i18n="kb.locale.label">문의 언어</label>
           <select id="kbLocale" name="kbLocale"></select>
         </div>
         <div class="field">

@@ -187,5 +187,267 @@ Object.assign(window.DESK_TEXT, {
   waitingReply:['복사 가능한 안내 문구가 없습니다. 담당자 검토 후 상태를 다시 조회하세요.','コピー可能な案内文はありません。担当者の確認後に状態を更新してください。','No reply is available to copy. Refresh after the owner reviews the case.'],
   'ops.memo':['인계 메모 초안','引き継ぎメモを作成','Draft handoff note'],
   local_ai:['로컬 AI 초안 · 담당자 검토','ローカルAIの下書き · 要確認','Local AI draft · review required'],
-  offline_template:['참고 안내문','参考文面','Reference wording']
+  offline_template:['참고 안내문','参考文面','Reference wording'],
+  // Evidence handoff (pending cases). Backend field codes can be labelled with 'handoff.field.<code>' keys.
+  'handoff.title':['근거 확인 인계','根拠確認の引き継ぎ','Evidence handoff'],
+  'handoff.known':['확인된 범위','確認済みの範囲','Known scope'],
+  'handoff.knownNote':['문의 언어는 시장·지역을 뜻하지 않습니다.','問い合わせ言語は市場・地域を示すものではありません。','Inquiry language does not indicate a market or region.'],
+  'handoff.missing':['빠진 근거','不足している根拠','Missing evidence'],
+  'handoff.owner':['요청 대상','依頼先','Ask'],
+  'handoff.next':['다음 검토자가 확인할 것','次の審査担当が確認すること','Next reviewer must establish'],
+  'handoff.receipt':['검토 번호','審査番号','Review number'],
+  'handoff.receiptNote':['조회용 검토 번호입니다. 승인을 뜻하지 않습니다.','照会用の審査番号です。承認を示すものではありません。','Reference for this review only. It is not an approval.'],
+  'handoff.sources':['참고 원문','参照元','Sources'],
+  'handoff.copy':['내부 근거 요청 복사','社内向け根拠依頼をコピー','Copy internal evidence request'],
+  'handoff.copyNote':['내부 전달용입니다. 자동 전송되지 않으며 고객 안내문이 아닙니다.','社内共有用です。自動送信はされません。顧客向けの案内文ではありません。','For internal use. Nothing is sent automatically, and this is not a customer reply.'],
+  'handoff.preview':['복사될 요청문 보기','コピーされる依頼文を表示','View the request text'],
+  'handoff.previewAria':['내부 근거 요청문','社内向け根拠依頼文','Internal evidence request text'],
+  'handoff.copied':['내부 근거 요청을 복사했습니다. 전달은 직접 해야 합니다.','社内向け根拠依頼をコピーしました。共有は担当者が行ってください。','Internal evidence request copied. You still need to pass it on yourself.'],
+  'handoff.manual':['자동 복사에 실패했습니다. 아래 요청문을 선택해 직접 복사하세요.','自動コピーできませんでした。下の依頼文を選択してコピーしてください。','Automatic copy failed. Select the request text below and copy it manually.'],
+
+
+
+
+
+
+
+  'handoff.reqHead':['[내부 근거 요청]','[社内向け根拠依頼]','[Internal evidence request]'],
+  'handoff.reqReceipt':['검토 번호: {0} (조회용, 승인 아님)','審査番号: {0}（照会用・承認ではありません）','Review number: {0} (reference only, not an approval)'],
+  'handoff.reqFoot':['고객에게 보내는 문안이 아닙니다.','顧客向けの文面ではありません。','Not for customer delivery.']
+});
+
+Object.assign(window.DESK_TEXT, {
+  "evidence.field.service": [
+    "서비스",
+    "サービス",
+    "Service"
+  ],
+  "evidence.field.language": [
+    "문서 언어",
+    "資料の言語",
+    "Document language"
+  ],
+  "evidence.field.source": [
+    "문서 출처",
+    "資料の出典",
+    "Document source"
+  ],
+  "evidence.field.market": [
+    "적용 시장",
+    "対象市場",
+    "Applicable market"
+  ],
+  "evidence.field.period": [
+    "효력 기간",
+    "適用期間",
+    "Effective period"
+  ],
+  "evidence.field.policy_version": [
+    "승인된 정책 버전",
+    "承認済みの規定版",
+    "Approved policy version"
+  ],
+  "evidence.field.asset": [
+    "권리 대상",
+    "対象作品",
+    "Licensed asset"
+  ],
+  "evidence.field.use": [
+    "사용 목적",
+    "利用目的",
+    "Intended use"
+  ],
+  "evidence.field.channel": [
+    "이용 매체",
+    "利用媒体",
+    "Distribution channel"
+  ],
+  "evidence.field.store": [
+    "결제 스토어",
+    "決済ストア",
+    "Payment store"
+  ],
+  "evidence.field.purchase_status": [
+    "구매 및 사용 상태",
+    "購入・利用状況",
+    "Purchase and usage status"
+  ],
+  "evidence.field.incident_context": [
+    "발생 상황",
+    "発生状況",
+    "Incident details"
+  ],
+  "evidence.next.confirm_rights": [
+    "권리 담당자에게 작품·사용 목적·매체에 적용할 승인 범위를 요청하세요.",
+    "権利担当者に、作品・利用目的・媒体に適用できる許諾範囲を確認します。",
+    "Ask the rights owner which grant covers the asset, use and channel."
+  ],
+  "evidence.next.confirm_event": [
+    "이벤트 담당자에게 해당 시장과 기간의 승인 사양을 요청하세요.",
+    "イベント担当者に対象市場・期間の承認済み仕様を確認します。",
+    "Ask the event owner for the approved specification covering the market and period."
+  ],
+  "evidence.next.confirm_payment": [
+    "결제 담당자에게 스토어 거래와 게임 내 사용 상태의 대조를 요청하세요.",
+    "決済担当者にストア取引とゲーム内の利用状況の照合を依頼します。",
+    "Ask the payment owner to reconcile the store transaction and in-game use."
+  ],
+  "evidence.next.confirm_account": [
+    "계정 담당자에게 발생 상황과 해당 계정의 처리 이력을 확인해 달라고 요청하세요.",
+    "アカウント担当者に発生状況と対応履歴を確認します。",
+    "Ask the account owner to verify the incident details and handling history."
+  ],
+  "evidence.next.locate_source": [
+    "이 문의를 직접 뒷받침하는 공식 원문을 확인하세요.",
+    "この問い合わせに直接対応する公式資料を確認します。",
+    "Find an official source that directly supports this inquiry."
+  ],
+  "evidence.next.review_faq": [
+    "문의 조건이 인용한 FAQ 문장에 맞는지 확인하세요.",
+    "問い合わせの条件が引用したFAQに一致するか確認します。",
+    "Check the inquiry against the cited FAQ passage."
+  ],
+  "evidence.next.none": [
+    "",
+    "",
+    ""
+  ],
+  "evidence.reference": [
+    "참고 문단",
+    "参考箇所",
+    "Reference passage"
+  ],
+  "evidence.verified": [
+    "검증한 인용",
+    "照合済みの引用",
+    "Verified citation"
+  ]
+});
+
+Object.assign(window.DESK_TEXT, {
+  "rights.heading": [
+    "시연 권리 범위 대조",
+    "デモ権利範囲の照合",
+    "Demo rights scope check"
+  ],
+  "rights.fixture": [
+    "가상 자산 리본여우의 이용 범위를 대조합니다. 실제 협업 캐릭터 문의의 승인은 별도로 확인합니다.",
+    "架空の作品「リボンキツネ」の許諾範囲を照合します。実際のコラボ作品は別途確認が必要です。",
+    "Compare the fictional Ribbon Fox grant. The real collaboration request still needs its own approval."
+  ],
+  "rights.columns": [
+    "요청 조건 / 허용 조건",
+    "申請条件 / 許諾条件",
+    "Requested / permitted"
+  ],
+  "rights.grantRef": [
+    "시연 승인본",
+    "デモ許諾記録",
+    "Demo grant"
+  ],
+  "rights.unknown": [
+    "선택 안 함",
+    "未選択",
+    "Not selected"
+  ],
+  "rights.asset": [
+    "자산",
+    "素材",
+    "Asset"
+  ],
+  "rights.ribbon-fox": [
+    "리본여우",
+    "リボンキツネ",
+    "Ribbon Fox"
+  ],
+  "rights.market": [
+    "시장",
+    "市場",
+    "Market"
+  ],
+  "rights.use": [
+    "용도",
+    "用途",
+    "Use"
+  ],
+  "rights.channel": [
+    "채널",
+    "チャネル",
+    "Channel"
+  ],
+  "rights.date": [
+    "날짜",
+    "日付",
+    "Date"
+  ],
+  "rights.JP": [
+    "일본",
+    "日本",
+    "Japan"
+  ],
+  "rights.KR": [
+    "한국",
+    "韓国",
+    "South Korea"
+  ],
+  "rights.sale": [
+    "판매",
+    "販売",
+    "Sale"
+  ],
+  "rights.in_app_display": [
+    "앱 내 표시",
+    "アプリ内表示",
+    "In-app display"
+  ],
+  "rights.game_banner": [
+    "게임 배너",
+    "ゲームバナー",
+    "Game banner"
+  ],
+  "rights.online_shop": [
+    "온라인 숍",
+    "オンラインショップ",
+    "Online shop"
+  ],
+  "rights.match": [
+    "일치",
+    "一致",
+    "Match"
+  ],
+  "rights.mismatch": [
+    "불일치",
+    "不一致",
+    "Different"
+  ],
+  "rights.missing": [
+    "누락",
+    "未入力",
+    "Missing"
+  ],
+  "rights.unavailable": [
+    "대조 결과를 불러오지 못했습니다. 다시 시도해 주세요.",
+    "照合結果を取得できませんでした。もう一度お試しください。",
+    "Could not load the check result. Try again."
+  ],
+  "rights.outside": [
+    "범위 밖 · 사용 조건을 권리 담당자에게 확인하세요.",
+    "範囲外 · 利用条件を権利担当者に確認してください。",
+    "Outside scope · ask the rights owner to confirm the intended use."
+  ],
+  "rights.incomplete": [
+    "비교할 조건이 부족합니다.",
+    "照合に必要な条件が不足しています。",
+    "More information is required for comparison."
+  ],
+  "rights.within": [
+    "범위 일치 · 권리 담당자 확인 대기",
+    "範囲一致 · 権利担当者の確認待ち",
+    "Scope matches · awaiting rights-owner review"
+  ]
+});
+
+Object.assign(window.DESK_TEXT,{
+  'rights.field':['항목','項目','Field'], 'rights.requested':['요청','申請','Requested'],
+  'rights.permitted':['허용 조건','許諾条件','Granted'], 'rights.verdict':['대조','照合','Check']
 });

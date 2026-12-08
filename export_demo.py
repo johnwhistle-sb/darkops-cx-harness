@@ -1,6 +1,7 @@
 """Export public excerpts and synthetic review fixtures for the independent browser demo."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import app as domain
 from benchmark_stress import stress_report
 from localization import edge2
+from evidence_handoff import DEMO_DEFAULT, DEMO_GRANT, REQUEST_RULES
 
 ROOT = Path(__file__).resolve().parent
 
@@ -22,10 +24,12 @@ def fixture(client, sample, *, uid=""):
                                          input_type=data["type"],uid=uid)
     fields = ("decision","risk_code","workflow_state","copy_kind","copy_lock","minor_override",
               "requires_unused_confirmation","tone_locked","tone_options","public_reply","detected_service",
-              "owner_code","service","lang","drift")
+              "owner_code","service","lang","drift","context_source")
     item = {k:result[k] for k in fields if k in result}
     item["evidence"] = [{k:d[k] for k in ("id","article_id","doc_type","title","url","tenant","service","lang","snip")
                         if k in d} for d in result.get("evidence",[]) if d.get("doc_type")=="faq"]
+    for doc in item["evidence"]:
+        doc["quote_hash"] = sha256(doc["snip"].encode()).hexdigest() if doc.get("snip") else ""
     item["interim_preview"] = raw.get("interim_reply","") if item["workflow_state"]=="pending" else ""
     item["owner"] = {"code":item.get("owner_code","")}
     item["template"] = None
@@ -55,10 +59,12 @@ def generate():
                               expected=expected,is_trap=bool(trap),risk=r["risk_code"],state=r["workflow_state"],
                               has_verified_evidence=bool(r["evidence"]),copy_lock=r["copy_lock"]))
         return dict(version=1, scenarios=scenarios, examples=examples, panel=panel,
+                    request_rules=REQUEST_RULES,rights={"request":DEMO_DEFAULT,"grant":DEMO_GRANT},
                     stats=dict(total=load["stats"]["total"],visible_total=738,stale_cnt=0),
                     stress=stress_report(domain),diff={k:edge2(domain,k) for k in ("EN","ES")})
 
 
 if __name__=="__main__":
     data=generate()
-    (ROOT/"assets/demo-data.js").write_text("window.DARKOPS_DEMO_DATA="+json.dumps(data,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")
+    script = "window.DARKOPS_DEMO_DATA="+json.dumps(data,ensure_ascii=False,separators=(",",":"))+";\n"
+    (ROOT/"assets/demo-data.js").write_bytes(script.encode("utf-8"))
