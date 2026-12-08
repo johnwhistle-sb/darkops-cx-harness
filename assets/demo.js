@@ -70,11 +70,14 @@
     const passed=items.filter(i=>i.passed).length;
     return {total:items.length,passed,failed:items.length-passed,items,source:'archived_evidence_replay'};
   }
+  function matchedScenario(input) {
+    return data.scenarios.find(s=>normalize(s.text)===normalize(input.text) && s.lang===input.lang &&
+      (!input.service || s.service===input.service) && s.type===(input.input_type||'ticket'));
+  }
   function classify(input) {
     const query=normalize(input.text);
     if (!query) error('400');
-    const found=data.scenarios.find(s=>normalize(s.text)===query && s.lang===input.lang &&
-      (!input.service || s.service===input.service) && s.type===(input.input_type||'ticket'));
+    const found=matchedScenario(input);
     if (found) return copy(data.examples[found.id]);
     // Free text in a static page has no live retrieval. Keep high-risk signals on hold.
     const risk = /환불|chargeback|refund|返金|미성년.{0,25}결제/.test(query)?'REGIONAL_LAW':
@@ -99,7 +102,15 @@
       replay_count:extra.length,replay_matched:extra.filter(i=>i.passed).length,created_at:stamp(),items:extra});
     return {evals:[],golden:g,kpi:basicMetrics(),live:live()};
   }
-  function stored(id) {return get('case:'+id)||error('404');}
+  function presented(row) {
+    const scenario=row.input && matchedScenario(row.input);
+    const fixture=scenario && data.examples[scenario.id];
+    const [title_key,title]=data.title_topics[row.risk_code]||data.title_topics[row.decision]||data.title_topics.default;
+    // Old receipts retain their recorded decision. Display current demo reference suggestions separately.
+    return {...row,title:fixture?.title||row.title||title,title_key:fixture?.title_key||row.title_key||title_key,
+      related_references:fixture?.related_references||[],context_source:fixture?.context_source||null};
+  }
+  function stored(id) {return presented(get('case:'+id)||error('404'));}
   function evidencePacket(r) {
     const [next_action,missing]=data.request_rules[r.risk_code]||data.request_rules[r.decision]||data.request_rules.default;
     const known=[['service',r.service],['language',r.lang]].filter(([,value])=>value).map(([field,value])=>({field,value}));
@@ -144,7 +155,7 @@
       Object.assign(r,{review_id:key(),created_at:stamp(),case_text:body.text,input:{text:body.text,
                       service:body.service||'',lang:body.lang||'KO',input_type:body.input_type||'ticket'}});
       set('case:'+r.review_id,r);
-      return copy(r);
+      return presented(copy(r));
     }
     if(p==='/api/evals' && !body)return {evals:[],kpi:basicMetrics(),golden:goldens(),live:live()};
     if(p==='/api/evals' && body) {
@@ -162,7 +173,10 @@
       }
       return {ok:true,live:live()};
     }
-    if(p==='/api/cases')return {items:cases().filter(c=>['pending','interim_approved','rejected'].includes(c.workflow_state))};
+    if(p==='/api/cases')return {items:cases().filter(c=>['pending','interim_approved','rejected'].includes(c.workflow_state)).map(c=>{
+      const row=presented(c);
+      return Object.fromEntries(['review_id','title','title_key','service','lang','risk_code','decision','owner_code','workflow_state','created_at','minor_override','requires_unused_confirmation'].map(k=>[k,row[k]]));
+    })};
     const m=p.match(/^\/api\/cases\/([a-f0-9]+)(?:\/(copy|decision|memo))?$/);
     if(m){
       const r=stored(m[1]);
@@ -206,7 +220,7 @@
     const docId=p.match(/^\/api\/doc\/(\d+)$/);
     if(docId){
       const d=docs.find(x=>String(x.id)===docId[1])||error('404');
-      const evidence=Object.values(data.examples).flatMap(r=>r.evidence||[]).find(e=>e.id===d.id);
+      const evidence=Object.values(data.examples).flatMap(r=>[...(r.evidence||[]),...(r.related_references||[])]).find(e=>e.id===d.id);
       return {doc:{...d,body:evidence?.snip||''},siblings:docs.filter(x=>d.tenant===x.tenant && d.service===x.service && d.article_id &&
         x.article_id===d.article_id && x.id!==d.id)};
     }

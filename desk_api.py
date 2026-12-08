@@ -22,6 +22,8 @@ from functools import lru_cache
 from benchmark_stress import stress_report
 from localization import edge2
 from evidence_handoff import compare_scope, demo_check, evidence_request
+from review_display import case_label, catalogue_stats, SENIOR_BPO_TEXT
+from risk_references import retrieve as related_guidance
 from review_store import add_replay_event, connect_state, evaluation_summary, live_summary, now, read_golden, replay_run
 
 
@@ -222,6 +224,11 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
         viewer = role() if viewer is None else viewer
         raw = json.loads(row["result"])
         state = row["workflow_state"]
+        label = case_label(raw,row["service"],row["lang"],domain.SAMPLE_SCENARIOS)
+        related = related_guidance(domain,raw,raw.get("case_text",""),row["service"],row["lang"])
+        # Keep related reading out of the decision/evidence snapshot used by copy and replay.
+        # Recheck current scope and quarantine on each detail view, including pre-upgrade receipts.
+        raw.pop("context_source",None)
         if viewer != "hq":
             # Project explicit fields. Privileged summaries and mock profiles never enter this response.
             safe = {k: raw[k] for k in ("decision","minor_override","detected_service","evidence",
@@ -259,6 +266,10 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
                    resolved_at=row["resolved_at"], decision_label=raw.get("decision_label",raw["decision"]))
         options = reply_tones(raw) if kind == "draft" else {}
         raw.update(tone_options=options, tone_locked=not bool(options))
+        raw.update(label,related_references=related)
+        if related:
+            first=related[0]
+            raw["context_source"]={k:first[k] for k in ("title","url","article_id","tenant","usage","quote_hash")}
         raw["evidence_request"] = evidence_request(raw)
         return raw
 
@@ -267,18 +278,6 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
         text = string(data,"text",120000 if kind=="pr_diff" else 12000,True)
         res = domain.run_abstention_pipeline(text, service=svc, lang=lang, input_type=kind,
                                              uid=string(data,"uid",64), include_evidence=True)
-        if (res.get("risk_code")=="UNCONFIRMED_POLICY" and res.get("detected_service")=="HelloKittySweetDays"
-                and res.get("drift",{}).get("field")=="banner_or_rate.approved_version"
-                and res.get("detected_lang") in ("EN","JA")):
-            pair = edge2(domain,"EN")
-            side = pair["source"] if res["detected_lang"]=="JA" else pair["target"]
-            if side["available"]:
-                with closing(domain.get_knowledge_conn()) as k:
-                    doc = k.execute("SELECT id,is_stale FROM docs WHERE tenant=? AND article_id=? AND lang=?",
-                                    (side["tenant"],side["article_id"],side["locale"])).fetchone()
-                if doc and not domain.get_stale_map().get(doc["id"],dict(doc)).get("is_stale"):
-                    res["context_source"] = {**{k:side[k] for k in ("title","url","article_id","tenant")},
-                                             "usage":"reference_only","quote_hash":side["paragraph_hash"]}
         res["case_text"] = text
         return res, svc, lang
 
@@ -286,9 +285,10 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
     def load():
         audience = role()
         creator()
-        with closing(domain.get_knowledge_conn()) as k:
-            counts = dict(k.execute("SELECT doc_type,count(*) FROM docs GROUP BY doc_type").fetchall())
         stale = domain.get_stale_map()
+        with closing(domain.get_knowledge_conn()) as k:
+            stats = catalogue_stats(k.execute("SELECT id,doc_type,is_stale FROM docs"),types(),stale,
+                                    "bpo" if audience=="bpo" else "full")
         with closing(state_db()) as db:
             golden = read_golden(db)
             live = live_view(db)
@@ -296,11 +296,10 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
         scenarios = [dict(s) for s in domain.SAMPLE_SCENARIOS]
         for s in scenarios:
             if s["id"] == "sc_edge3_vip" and audience != "hq":
-                s.update(title="유료 재화 기기 변경 문의",text="iPhoneからAndroidに機種変更したら有償ハピが消えました。ふざけるな。SNS에 폭로하겠습니다.")
+                s.update(title="유료 재화 기기 변경 문의",text=SENIOR_BPO_TEXT)
         return jsonify(role=audience,owner_code=app.config["DESK_OWNER"] if audience=="ops" else "",
                        capabilities=dict(analyze=True,approve=audience=="ops",eval=audience=="hq",quarantine=audience=="hq"),
-                       stats=dict(total=sum(counts.values()),by_type=counts,visible_total=sum(counts.get(t,0) for t in types()),
-                                  stale_cnt=sum(bool(r["is_stale"]) for r in stale.values())),
+                       stats=stats,
                        eval_kpi=kpi, golden={k:v for k,v in golden.items() if k!="items"},live=live,
                        scenarios=scenarios, initial_docs=[], evals=[],
                        dri_routing=list(domain.DRI_ROUTING.values()) if audience=="hq" else [])
@@ -385,8 +384,14 @@ fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},
         where, args = (" WHERE owner_code=?", (app.config["DESK_OWNER"],)) if role()=="ops" else ("", ())
         with closing(state_db()) as db:
             rows = db.execute("SELECT * FROM reviews"+where+" ORDER BY rowid DESC LIMIT 100",args)
-            fields = ("review_id","service","lang","risk_code","decision","owner_code","workflow_state","created_at","minor_override","requires_unused_confirmation")
-            items = [{k:v.get(k) for k in fields} for v in map(result_view,rows)]
+            items = []
+            for row in rows:
+                raw=json.loads(row["result"])
+                item={k:row[k] for k in ("review_id","service","lang","owner_code","workflow_state","created_at")}
+                item.update({k:raw.get(k) for k in ("risk_code","decision","minor_override")})
+                item["requires_unused_confirmation"]=raw.get("risk_code")=="MINOR_DISPUTE" or bool(raw.get("minor_override"))
+                item.update(case_label(raw,row["service"],row["lang"],domain.SAMPLE_SCENARIOS))
+                items.append(item)
         return jsonify(items=items)
 
     @app.get("/api/cases/<review_id>")

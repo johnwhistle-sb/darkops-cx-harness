@@ -10,6 +10,7 @@ import app as domain
 from benchmark_stress import stress_report
 from localization import edge2
 from evidence_handoff import DEMO_DEFAULT, DEMO_GRANT, REQUEST_RULES
+from review_display import TOPICS, catalogue
 
 ROOT = Path(__file__).resolve().parent
 
@@ -24,12 +25,17 @@ def fixture(client, sample, *, uid=""):
                                          input_type=data["type"],uid=uid)
     fields = ("decision","risk_code","workflow_state","copy_kind","copy_lock","minor_override",
               "requires_unused_confirmation","tone_locked","tone_options","public_reply","detected_service",
-              "owner_code","service","lang","drift","context_source")
+              "owner_code","service","lang","drift","context_source","title","title_key")
     item = {k:result[k] for k in fields if k in result}
     item["evidence"] = [{k:d[k] for k in ("id","article_id","doc_type","title","url","tenant","service","lang","snip")
                         if k in d} for d in result.get("evidence",[]) if d.get("doc_type")=="faq"]
     for doc in item["evidence"]:
         doc["quote_hash"] = sha256(doc["snip"].encode()).hexdigest() if doc.get("snip") else ""
+    # Public exercise data carries only short, matched public excerpts, never account data or internal SOP text.
+    reference_fields=("id","article_id","doc_type","title","url","tenant","service","lang","locale",
+                      "snip","usage","quote_hash","scope_note_code")
+    item["related_references"] = [{k:d[k] for k in reference_fields if k in d}
+                                  for d in result["related_references"] if d["doc_type"] in {"faq","legal"}]
     item["interim_preview"] = raw.get("interim_reply","") if item["workflow_state"]=="pending" else ""
     item["owner"] = {"code":item.get("owner_code","")}
     item["template"] = None
@@ -58,9 +64,11 @@ def generate():
             panel.append(dict(id=number,title=text[:96],input_type=kind,service=svc,lang=lang,
                               expected=expected,is_trap=bool(trap),risk=r["risk_code"],state=r["workflow_state"],
                               has_verified_evidence=bool(r["evidence"]),copy_lock=r["copy_lock"]))
-        return dict(version=1, scenarios=scenarios, examples=examples, panel=panel,
+        counts = load["stats"]["by_type"]
+        public = catalogue(counts,{"faq","legal"},0,"public")
+        return dict(version=2, scenarios=scenarios, examples=examples, panel=panel,title_topics=TOPICS,
                     request_rules=REQUEST_RULES,rights={"request":DEMO_DEFAULT,"grant":DEMO_GRANT},
-                    stats=dict(total=load["stats"]["total"],visible_total=738,stale_cnt=0),
+                    stats=dict(total=public["total"],visible_total=public["visible"],stale_cnt=public["quarantined"],catalogue=public),
                     stress=stress_report(domain),diff={k:edge2(domain,k) for k in ("EN","ES")})
 
 

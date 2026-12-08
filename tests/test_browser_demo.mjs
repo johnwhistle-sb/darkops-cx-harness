@@ -34,6 +34,35 @@ function openDemo(storage = new MemoryStorage(), platform = {}) {
   return {call,analyze,data,env};
 }
 
+test('public review displays three vetted context passages, a rights gap and safe human titles', async () => {
+  const {call,analyze}=openDemo();
+  const stats=(await call('api/load')).stats.catalogue;
+  assert.equal(stats.visible,738);
+  assert.equal(stats.visible+stats.excluded_internal_sop+stats.excluded_offline_template,747);
+  assert.equal(stats.internal_sop,4);
+  assert.equal(stats.offline_template,5);
+  assert.equal(stats.quarantined,0);
+  for(const [scenario,article] of [['sc_edge1_minor','900001189943'],['sc_edge2_drift','28787283282969'],
+                                    ['sc_edge3_vip','360037728531'],['sc_edge4_unknown_ip',null]]) {
+    const r=await analyze(scenario);
+    assert.equal(r.title_key,scenario);
+    assert.deepEqual(r.evidence,[]);
+    assert.equal(r.copy_lock,true);
+    assert.equal(r.tone_locked,true);
+    assert.equal(r.related_references.length,article?1:0);
+    if(article){
+      const ref=r.related_references[0];
+      assert.equal(ref.article_id,article);
+      assert.equal(ref.usage,'reference_only');
+      assert.equal(r.evidence_request.source.article_id,article);
+      assert.equal((await call('api/doc/'+ref.id)).doc.body,ref.snip);
+    }
+  }
+  const items=(await call('api/cases')).items;
+  assert.equal(items.length,4);
+  assert.ok(items.every(r=>r.title && r.title!==r.review_id && !Object.hasOwn(r,'case_text')));
+});
+
 test('rights fixture shows exact scope, missing fields and boundary dates without unlocking the case', async () => {
   const demo=openDemo();
   const caseRow=await demo.analyze('sc_edge4_unknown_ip');
