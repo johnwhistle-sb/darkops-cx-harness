@@ -61,6 +61,7 @@
         <dd id="metricGolden">—</dd>
       </div>
     </dl>
+    <div id="catalogueNote" class="kpi-note" hidden></div>
   </details>
 
   <p id="notice" class="notice" role="status" aria-live="polite"></p>
@@ -148,6 +149,16 @@
         </dl>
         <button id="compareBanner" class="subtle diff-trigger" type="button" aria-haspopup="dialog" hidden data-i18n="compareBanner">JA · ES/EN 원문 비교</button>
 
+        <section id="evidenceBlock" class="block" aria-labelledby="evidenceTitle" tabindex="-1">
+          <h4 id="evidenceTitle" data-i18n="cs.evidence.title">핵심 근거</h4>
+          <div id="evidence" class="record-list"></div>
+          <div id="relatedRefs" class="ref-group" role="group" aria-labelledby="relatedRefsTitle" hidden>
+            <h4 id="relatedRefsTitle" data-i18n="ref.title">관련 공식 안내</h4>
+            <p class="hint" data-i18n="ref.usageNote">참고용입니다. 판정 근거가 아니며 승인·환불·잠금 해제를 결정하지 않습니다.</p>
+            <div id="relatedRefsList" class="record-list"></div>
+          </div>
+        </section>
+
         <div id="csRights" hidden></div>
         <section id="handoff" class="handoff" aria-labelledby="handoffTitle" hidden>
           <h4 id="handoffTitle" data-i18n="handoff.title">근거 확인 인계</h4>
@@ -219,11 +230,6 @@
           <p id="copyStatus" class="feedback" role="status" aria-live="polite"></p>
         </section>
 
-        <section class="block" aria-labelledby="evidenceTitle">
-          <h4 id="evidenceTitle" data-i18n="cs.evidence.title">핵심 근거</h4>
-          <div id="evidence" class="record-list"></div>
-        </section>
-
         <section class="block advisory" aria-labelledby="templateTitle">
           <h4 id="templateTitle" data-i18n="cs.template.title">참고 템플릿</h4>
           <p class="hint" data-i18n="cs.template.hint">문안 참고용이며 판정 근거가 아닙니다.</p>
@@ -256,15 +262,29 @@
         <div id="queue" class="record-list" role="group" aria-labelledby="queueTitle"></div>
       </div>
 
-      <form id="reviewForm" class="pane stack" aria-labelledby="reviewTitle" hidden>
+      <form id="reviewForm" class="pane stack" aria-labelledby="reviewTitle reviewCaseTitle" hidden>
         <h3 id="reviewTitle" data-i18n="ops.review.title">검토 대상</h3>
-        <p class="case-ref">
-          <span class="muted" data-i18n="ops.review.ref">접수 번호</span>
-          <span id="reviewRef">—</span>
-        </p>
+        <div class="review-head">
+          <p id="reviewCaseTitle" class="review-case-title"></p>
+          <p><strong id="reviewState" class="status" data-tone="neutral"></strong></p>
+          <p class="case-ref review-id">
+            <span data-i18n="ops.review.ref">접수 번호</span>
+            <span id="reviewRef" class="mono-id">—</span>
+          </p>
+        </div>
         <div>
           <h4 data-i18n="ops.review.risk">위험 요약</h4>
           <p id="reviewText" class="signal"></p>
+        </div>
+        <div id="reviewEvidenceBlock">
+          <h4 id="reviewEvidenceTitle" data-i18n="ops.review.evidence">근거</h4>
+          <div id="reviewEvidence" class="record-list" role="group" aria-labelledby="reviewEvidenceTitle"></div>
+          <div id="reviewRelated" class="ref-group" role="group" aria-labelledby="reviewRelatedTitle" hidden>
+            <h4 id="reviewRelatedTitle" data-i18n="ref.title">관련 공식 안내</h4>
+            <p class="hint" data-i18n="ref.usageNote">참고용입니다. 판정 근거가 아니며 승인·환불·잠금 해제를 결정하지 않습니다.</p>
+            <div id="reviewRelatedList" class="record-list"></div>
+          </div>
+          <button id="compareReview" class="subtle diff-trigger" type="button" aria-haspopup="dialog" hidden data-i18n="compareBanner">JA · ES/EN 원문 비교</button>
         </div>
         <div id="opsRights" hidden></div>
         <section id="reviewHandoff" class="handoff" aria-labelledby="reviewHandoffTitle" hidden>
@@ -315,11 +335,6 @@
           <summary data-i18n="ops.reported">접수된 원문 보기</summary>
           <p id="caseReported" class="record"></p>
         </details>
-        <div>
-          <h4 id="reviewEvidenceTitle" data-i18n="ops.review.evidence">근거</h4>
-          <div id="reviewEvidence" class="record-list" role="group" aria-labelledby="reviewEvidenceTitle"></div>
-          <button id="compareReview" class="subtle diff-trigger" type="button" aria-haspopup="dialog" hidden data-i18n="compareBanner">JA · ES/EN 원문 비교</button>
-        </div>
         <section id="previewBlock" hidden>
           <h4 data-i18n="ops.preview">승인할 중간 안내</h4>
           <p id="previewText" class="record"></p>
@@ -387,8 +402,10 @@
     <section id="actionDetail" class="block" aria-labelledby="actionTitle">
       <h3 id="actionTitle" data-i18n="eng.action.title">조치 현황</h3>
       <p id="actionStats">—</p>
-      <h4 id="driTitle" data-i18n="eng.dri.title">담당자 배정</h4>
-      <div id="driList" class="record-list" role="group" aria-labelledby="driTitle"></div>
+      <div id="driBlock" hidden>
+        <h4 id="driTitle" data-i18n="eng.dri.title">담당자 배정</h4>
+        <div id="driList" class="record-list" role="group" aria-labelledby="driTitle"></div>
+      </div>
     </section>
 
     <section id="webhookDetail" class="block" aria-labelledby="webhookTitle">
@@ -459,6 +476,13 @@
   </header>
   <div class="drawer-scroll">
     <p id="drawerMeta" class="row-meta"></p>
+    <section id="drawerRef" class="ref-note" aria-labelledby="drawerRefTitle" hidden>
+      <h3 id="drawerRefTitle" data-i18n="ref.selected">선택한 발췌</h3>
+      <p class="hint" data-i18n="ref.usageNote">참고용입니다. 판정 근거가 아니며 승인·환불·잠금 해제를 결정하지 않습니다.</p>
+      <blockquote id="drawerRefQuote" class="source-quote"></blockquote>
+      <p id="drawerRefEmpty" class="hint" hidden data-i18n="ref.noSnip">수록된 발췌가 없습니다. 공식 원문에서 확인하세요.</p>
+      <div id="drawerRefScope"></div>
+    </section>
     <div id="drawerBody" class="drawer-body" role="region" tabindex="0" aria-label="문서 본문" data-i18n-aria="drawer.body.aria"></div>
     <a id="drawerLink" class="doc-link" target="_blank" rel="noopener noreferrer" hidden data-i18n="drawer.link">검증된 원문 열기</a>
     <section class="block" aria-labelledby="siblingsTitle">

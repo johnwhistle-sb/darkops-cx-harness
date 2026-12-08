@@ -451,3 +451,76 @@ Object.assign(window.DESK_TEXT,{
   'rights.field':['항목','項目','Field'], 'rights.requested':['요청','申請','Requested'],
   'rights.permitted':['허용 조건','許諾条件','Granted'], 'rights.verdict':['대조','照合','Check']
 });
+
+// Related official guidance (row.related_references). Context only: it never stands in for decision evidence.
+// Scope notes are keyed by scope_note_code; unknown codes use 'generic'.
+Object.assign(window.DESK_TEXT,{
+  'ref.title':['관련 공식 안내','関連する公式案内','Related official guidance'],
+  'ref.usageNote':['참고용입니다. 판정 근거가 아니며 승인·환불·잠금 해제를 결정하지 않습니다.','参考用です。判定の根拠ではなく、承認・返金・ロック解除を決めるものではありません。','Context only. Not decision evidence, and it does not decide approval, refunds or unlocking.'],
+  'ref.usage':['참고용','参考用','Context only'],
+  'ref.noClaim':['이 문의에 바로 적용할 수 있는 판정 근거는 없습니다.','この問い合わせにそのまま適用できる判定根拠はありません。','No decision evidence applies directly to this inquiry.'],
+  'ref.rightsRequest':['이 문의에 맞는 공식 권리 자료가 없습니다. 작품·시장·용도·매체·기간별 개별 이용 허락 자료를 권리 담당자에게 요청하세요. 다른 작품의 IP 자료는 근거로 쓰지 않습니다.','この問い合わせに一致する公式の権利資料はありません。作品・市場・用途・媒体・期間ごとの個別許諾資料を権利担当者に依頼してください。他作品のIP資料は根拠にしません。','No official rights source matches this inquiry. Ask the rights owner for the individual authorisation covering this work, market, use, medium and period. IP documents for other titles are not used as evidence.'],
+  'ref.selected':['선택한 발췌','選択した抜粋','Selected excerpt'],
+  'ref.noSnip':['수록된 발췌가 없습니다. 공식 원문에서 확인하세요.','収録された抜粋はありません。公式原文で確認してください。','No excerpt is stored. Check the official source.'],
+  'ref.snipOnly':['수록된 본문은 위 발췌뿐입니다. 전체 내용은 공식 원문에서 확인하세요.','収録された本文は上の抜粋のみです。全文は公式原文で確認してください。','The excerpt above is the only text stored here. Check the official source for the full document.'],
+  'ref.open':['문서 보기','資料を表示','View document'],
+  'ref.noLink':['공식 원문 링크 없음','公式原文のリンクなし','No official source link'],
+  'ref.untitled':['제목 없는 자료','タイトルのない資料','Untitled source'],
+  'ref.more':['참고 자료 {0}건 더 보기','参考資料をあと{0}件表示','Show {0} more references'],
+  'ref.can':['이 자료로 확인','この資料で確認','Source shows'],
+  'ref.must':['담당자가 결정','担当者が判断','Owner decides'],
+  // Codes the backend sends (API-CONTRACT.md). Each note states only what that FAQ passage itself establishes.
+  'ref.scope.guardian_purchase_process.can':['구매 전에 보호자가 구매 절차를 확인하도록 안내하는 FAQ 문구','購入前に保護者が購入手続きを確認するよう案内するFAQの記載','The FAQ wording that asks a guardian to check the purchase process before buying'],
+  'ref.scope.guardian_purchase_process.must':['이 거래의 실제 구매·사용 내역, 보호자 확인 여부, 미사용 여부. 이 자료는 환불 가능 여부를 정하지 않습니다.','この取引の実際の購入・利用状況、保護者による確認の有無、未使用かどうか。この資料は返金の可否を定めるものではありません。','This transaction’s actual purchase and use, whether a guardian confirmed it, and whether anything is unused. This source does not decide refund eligibility.'],
+  'ref.scope.same_os_currency_rule.can':['같은 OS 간 데이터 이전인 경우에만 하피(ハピ)와 키라라(キララ)를 옮길 수 있다는 FAQ 조건','同じOS間での引き継ぎの場合のみ、ハピとキララを引き継げるというFAQの条件','The FAQ condition that Happy (ハピ) and Kirara (キララ) carry over only in a transfer between devices on the same OS'],
+  'ref.scope.same_os_currency_rule.must':['이 이용자의 실제 잔액과 예외 복구 대상 여부. 계정별 확인이 필요하며, 이 자료로 금액이나 복구가 정해지지 않습니다.','この利用者の実際の残高と、例外的な復旧の対象になるかどうか。アカウントごとの確認が必要で、この資料では金額も復旧も確定しません。','This user’s actual balance and eligibility for exceptional restoration. Both need an individual account review; this source establishes neither an amount nor a restoration.'],
+  'ref.scope.rarity_option_description.can':['레어도 상승 옵션을 설명하는 FAQ 문구(옵션 설명에 한함)','レアリティアップのオプションを説明するFAQの記載（オプションの説明のみ）','The FAQ’s description of the rarity-up option, and nothing beyond that description'],
+  'ref.scope.rarity_option_description.must':['승인된 확률표, 적용 시장, 이벤트 기간. 이 자료로는 확률 수치도, 번역·언어판 차이도 판단할 수 없습니다.','承認済みの提供割合表、対象市場、イベント期間。この資料では提供割合の数値も、翻訳・言語版の差異も判断できません。','The approved rate table, the applicable market and the event period. This source confirms no numeric rate and supports no conclusion about translation or language editions.'],
+  'ref.scope.minor_payment.can':['미성년자 결제에 관한 공식 안내 문구','未成年者の決済に関する公式案内の記載','The official wording on purchases by minors'],
+  'ref.scope.minor_payment.must':['실제 결제자, 보호자 동의, 재화 사용 여부, 환불 가능 여부','実際の購入者、保護者の同意、通貨の使用状況、返金の可否','Who paid, guardian consent, whether the currency was used, and whether a refund applies'],
+  'ref.scope.paid_transfer.can':['기기 변경과 유료 재화 이전에 관한 공식 안내 문구','機種変更と有償通貨の引き継ぎに関する公式案内の記載','The official wording on device changes and paid-currency transfer'],
+  'ref.scope.paid_transfer.must':['이 계정의 실제 잔액과 이전 이력, 복구 여부. 금액은 이 자료로 확정되지 않습니다.','このアカウントの実際の残高と引き継ぎ履歴、復旧の可否。金額はこの資料では確定できません。','This account’s actual balance, transfer history and any restoration. This source does not establish an amount.'],
+  'ref.scope.banner_options.can':['배너 옵션과 확률 표기에 관한 공식 안내 문구','バナーのオプションと確率表記に関する公式案内の記載','The official wording on banner options and probability display'],
+  'ref.scope.banner_options.must':['이 시장·기간에 승인된 배너와 실제 제공 비율. 다른 언어판의 수치는 적용하지 않습니다.','この市場・期間で承認されたバナーと実際の提供割合。他の言語版の数値は適用しません。','The banner approved for this market and period, and its actual drop rates. Figures from other language editions do not apply.'],
+  'ref.scope.general_rights.can':['권리와 이용 조건에 관한 일반 공식 안내 문구','権利と利用条件に関する一般的な公式案内の記載','The general official wording on rights and terms of use'],
+  'ref.scope.general_rights.must':['이 작품·시장·매체의 판매 허가 여부. 이 자료는 판매 허가가 아닙니다.','この作品・市場・媒体での販売許諾の有無。この資料は販売許諾ではありません。','Whether sale is licensed for this title, market and channel. This source is not a sales licence.'],
+  'ref.scope.generic.can':['인용한 공식 안내 문구','引用した公式案内の記載','The quoted official wording'],
+  'ref.scope.generic.must':['이 문의에 적용되는지와 최종 처리 방향','この問い合わせに適用できるかどうかと最終的な対応','Whether it applies to this inquiry, and the final handling']
+});
+
+// Approval queue labels. Backend title_key may name a preset (sc_*) or one of these topics.
+Object.assign(window.DESK_TEXT,{
+  'queue.topic.minor':['미성년 결제 문의','未成年者の決済に関する問い合わせ','Minor purchase inquiry'],
+  'queue.topic.policy':['운영 정책 문의','運営ポリシーの問い合わせ','Policy inquiry'],
+  'queue.topic.change':['변경 내용 검토','変更内容の確認','Change review'],
+  'queue.topic.source':['근거 자료 확인','根拠資料の確認','Source check'],
+  'queue.topic.faq':['FAQ 문의','FAQの問い合わせ','FAQ inquiry'],
+  'queue.topic.payment':['결제 문의','決済の問い合わせ','Payment inquiry'],
+  'queue.topic.banner':['배너·확률 표기 문의','バナー・確率表記の問い合わせ','Banner and drop-rate inquiry'],
+  'queue.topic.transfer':['기기 변경·재화 이전 문의','機種変更・通貨引き継ぎの問い合わせ','Device change and balance transfer inquiry'],
+  'queue.topic.rights':['권리·이용 범위 문의','権利・利用範囲の問い合わせ','Rights and usage inquiry'],
+  'queue.topic.privacy':['개인정보 요청','個人情報の申請','Privacy request'],
+  'queue.topic.account':['계정 문의','アカウントの問い合わせ','Account inquiry'],
+  'queue.topic.generic':['검토 요청','審査依頼','Review request']
+});
+
+// Index arithmetic (stats.catalogue). Every number is supplied by the server; none is fixed here.
+Object.assign(window.DESK_TEXT,{
+  'cat.sum':['색인 {0} = 공개 자료 {1} + 시연 자료 {2}','索引 {0} = 公開資料 {1} + デモ資料 {2}','Index {0} = {1} public + {2} demo'],
+  'cat.quarantined':['격리 {0}','隔離 {0}','Quarantined {0}'],
+  'cat.regression':['회귀 {0}','回帰 {0}','Regression {0}'],
+  'cat.fallback':['열람 {0} / 색인 {1}','閲覧 {0} / 索引 {1}','Visible {0} / index {1}'],
+  'cat.demoParts':['시연 자료 {0} = 모의 내부 SOP {1} + 시연 답변 템플릿 {2}','デモ資料 {0} = 模擬社内SOP {1} + デモ回答テンプレート {2}','Demo material {0} = {1} model internal SOPs + {2} demo reply templates'],
+  'cat.who':['이 권한({0})','この権限（{0}）','This role ({0})'],
+  'cat.whoBare':['이 권한','この権限','This role'],
+  'cat.scope.public':['공개 범위','公開範囲','public scope'],
+  'cat.scope.bpo':['상담원 범위','相談担当の範囲','operator scope'],
+  'cat.scope.full':['전체 범위','全体の範囲','full scope'],
+  'cat.access':['{0}: 열람 {1} = 색인 {2} − 제외 {3} (모의 내부 SOP {4} + 시연 답변 템플릿 {5})','{0}: 閲覧 {1} = 索引 {2} − 除外 {3}（模擬社内SOP {4} + デモ回答テンプレート {5}）','{0}: {1} visible = {2} indexed − {3} excluded ({4} model internal SOPs + {5} demo reply templates)'],
+  'cat.accessAll':['{0}: 색인 {1}건 전체 열람','{0}: 索引 {1}件をすべて閲覧','{0}: all {1} indexed records visible'],
+  'cat.visibleOnly':['{0}: 열람 {1}','{0}: 閲覧 {1}','{0}: {1} visible'],
+  'cat.excluded':['제외 {0} (모의 내부 SOP {1} + 시연 답변 템플릿 {2})','除外 {0}（模擬社内SOP {1} + デモ回答テンプレート {2}）','{0} excluded ({1} model internal SOPs + {2} demo reply templates)'],
+  'cat.publicNote':['공개 자료는 FAQ와 출처·참고 파일입니다. 일부는 원문 전체가 수록되지 않았습니다.','公開資料はFAQと出典・参考ファイルです。一部は原文全体を収録していません。','Public material is FAQs plus source and reference files. Some do not include the full original text.'],
+  'cat.missing':['색인 구성 내역을 받지 못했습니다. 열람 수와 전체 수만 표시합니다.','索引の内訳を取得できませんでした。閲覧数と全体数のみ表示します。','The index breakdown was not received. Only the visible and total counts are shown.'],
+  'cat.offline':['오프라인 공개 목록입니다. 시연 자료 수와 격리 상태는 서버에 연결하면 표시됩니다.','オフラインの公開一覧です。デモ資料数と隔離状態はサーバー接続後に表示されます。','Offline public catalogue. Demo material counts and quarantine state appear once the server is connected.']
+});

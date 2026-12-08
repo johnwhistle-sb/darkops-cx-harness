@@ -35,6 +35,9 @@
     if (cls) el.className = cls;
     return el;
   }
+  const squash = value => String(value ?? '').replace(/\s+/g,' ').trim();
+  const plain = value => typeof value === 'string' || typeof value === 'number' ? squash(value) : '';
+  const tally = value => Number.isInteger(value) && value >= 0 ? value : null;
   function choices(id, pairs, fallback) {
     const select = $(id), old = select.value;
     select.replaceChildren(...pairs.map(([value, label]) => new Option(label, value)));
@@ -98,9 +101,7 @@
     const s = state.load?.stats || {}, k = state.evaluation?.kpi || state.load?.eval_kpi || {};
     const golden = state.evaluation?.golden || state.load?.golden || {};
     const g = golden.total ? golden.passed + '/' + golden.total : '—';
-    text('statsSummary', state.online ? t('stats',(s.visible_total ?? '—')+'/'+(s.total ?? '—'),s.stale_cnt ?? '—',g) : t('statOffline',list(rawIndex.docs).length));
-    text('metricDocs',state.online ? (s.visible_total ?? s.total ?? '—') : list(rawIndex.docs).length);
-    text('metricStale',state.online ? (s.stale_cnt ?? '—') : '—');
+    renderCatalogue(s,g);
     text('metricReview',k.total ?? '—'); text('metricGolden',g);
     text('kbMode',t(state.online&&!state.demo?'liveHint':'staticHint'));
     const ss = services.map(v=>[v,v]), ll = locales.map(v=>[v,v]);
@@ -116,6 +117,41 @@
     if (!state.online) text('notice',t(watchRequested?'observerUnavailable':'offlineInfo'));
     renderLive();
   }
+  // Index arithmetic comes only from stats.catalogue. Counts that do not add up are not printed as an equation.
+  function catalogueView() {
+    const c = state.online ? state.load?.stats?.catalogue : null;
+    if (!c || typeof c !== 'object') return null;
+    const total=tally(c.total), pub=tally(c.public_refs), sop=tally(c.internal_sop), tpl=tally(c.offline_template);
+    if ([total,pub,sop,tpl].includes(null) || pub+sop+tpl!==total) return null;
+    return {total,pub,sop,tpl,visible:tally(c.visible),exSop:tally(c.excluded_internal_sop),exTpl:tally(c.excluded_offline_template),
+      quarantined:tally(c.quarantined),scope:['public','bpo','full'].includes(c.scope)?c.scope:''};
+  }
+  function renderCatalogue(s,g) {
+    const c=catalogueView(), segments=[], notes=[], offlineCount=list(rawIndex.docs).length;
+    if (!state.online) {
+      segments.push([t('statOffline',offlineCount)]);notes.push(t('cat.offline'));
+    } else {
+      if (c) {
+        const demo=c.sop+c.tpl, excluded=c.exSop==null || c.exTpl==null ? null : c.exSop+c.exTpl;
+        const who=c.scope ? t('cat.who',t('cat.scope.'+c.scope)) : t('cat.whoBare');
+        segments.push([t('cat.sum',c.total,c.pub,demo)]);
+        notes.push(t('cat.demoParts',demo,c.sop,c.tpl));
+        if (c.visible!=null && excluded!=null && c.visible===c.total-excluded)
+          notes.push(excluded ? t('cat.access',who,c.visible,c.total,excluded,c.exSop,c.exTpl) : t('cat.accessAll',who,c.total));
+        else if (c.visible!=null)
+          notes.push([t('cat.visibleOnly',who,c.visible),excluded ? t('cat.excluded',excluded,c.exSop,c.exTpl) : ''].filter(Boolean).join(' · '));
+        notes.push(t('cat.publicNote'));
+      } else {
+        segments.push([t('cat.fallback',s.visible_total ?? '—',s.total ?? '—')]);notes.push(t('cat.missing'));
+      }
+      segments.push([t('cat.quarantined',c?.quarantined ?? s.stale_cnt ?? '—')],[t('cat.regression',g),'kpi-fit']);
+    }
+    $('statsSummary').replaceChildren(...segments.map(([label,cls])=>make('span',label,'kpi-seg'+(cls?' '+cls:''))));
+    $('catalogueNote').replaceChildren(...notes.map(note=>make('p',note)));
+    hidden('catalogueNote',!notes.length);
+    text('metricDocs',state.online ? (c?.visible ?? s.visible_total ?? s.total ?? '—') : offlineCount);
+    text('metricStale',state.online ? (c?.quarantined ?? s.stale_cnt ?? '—') : '—');
+  }
   function identity(d) {
     return [d.tenant || '',d.service,d.lang || d.locale,d.article_id].filter(Boolean).join(' · ');
   }
@@ -130,6 +166,95 @@
   function renderSources(el, values, emptyKey) {
     const items = list(values);
     el.replaceChildren(...(items.length ? items.map(sourceRow) : [make('p',t(emptyKey),'muted')]));
+  }
+  // Related official guidance is context only. row.evidence stays the decision claim list, and these
+  // rows never change the outcome, tone, copy lock or permissions. Each row shows only its own scope.
+  // The first three codes are the ones the backend sends (API-CONTRACT.md); the rest are earlier brief aliases.
+  const refNoteCodes = ['guardian_purchase_process','same_os_currency_rule','rarity_option_description',
+    'minor_payment','paid_transfer','banner_options','general_rights'];
+  const noSourceDecision = row => ['NO_EVIDENCE','SILENT_NOOP'].includes(row?.decision);
+  const refSnip = ref => typeof ref?.snip === 'string' ? ref.snip.trim() : '';
+  const refDoc = ref => ({id:ref.id,doc_type:ref.doc_type,title:ref.title,url:ref.url,lang:ref.lang,locale:ref.locale,
+    article_id:ref.article_id,tenant:ref.tenant,service:ref.service});
+  function relatedRefs(row) {
+    if (!row || noSourceDecision(row)) return [];
+    const claimed = new Set(list(row.evidence).slice(0,1).map(d => d && d.id != null ? String(d.id) : '').filter(Boolean));
+    return list(row.related_references).filter(ref => ref && typeof ref === 'object' && ref.usage === 'reference_only' &&
+      (plain(ref.title) || refSnip(ref)) && !(ref.id != null && claimed.has(String(ref.id))));
+  }
+  function refIdentity(ref) {
+    const lang = plain(ref.lang), locale = plain(ref.locale);
+    return [plain(ref.tenant),plain(ref.service),lang,locale && locale.toLowerCase() !== lang.toLowerCase() ? locale : '',
+      plain(ref.article_id)].filter(Boolean).join(' · ');
+  }
+  function refScopeList(ref) {
+    const code = refNoteCodes.includes(ref?.scope_note_code) ? ref.scope_note_code : 'generic';
+    const facts = make('dl',undefined,'ref-scope');
+    for (const part of ['can','must']) {
+      const line = make('div');
+      line.append(make('dt',t('ref.'+part)),make('dd',t('ref.scope.'+code+'.'+part)));
+      facts.append(line);
+    }
+    return facts;
+  }
+  function refCard(ref) {
+    const card = make('div',undefined,'ref-card'), head = make('div',undefined,'ref-head');
+    const title = plain(ref.title) || plain(ref.article_id) || t('ref.untitled');
+    const snip = refSnip(ref), lang = plain(ref.lang) || plain(ref.locale);
+    // The source title stays in its original language; only the scope note below follows the UI language.
+    const heading = make('h5',title,'row-title');
+    if (lang && plain(ref.title)) heading.lang = lang.toLowerCase();
+    head.append(heading,make('span',t('ref.usage'),'tag'));
+    card.append(head);
+    const meta = [refIdentity(ref),typeof ref.doc_type === 'string' && Array.isArray(dictionary[ref.doc_type]) ? t(ref.doc_type) : ''].filter(Boolean).join(' · ');
+    if (meta) card.append(make('p',meta,'row-meta'));
+    if (snip) {
+      const quote = make('blockquote',snip,'source-quote');
+      if (lang) quote.lang = lang.toLowerCase();
+      card.append(quote);
+    } else card.append(make('p',t('ref.noSnip'),'hint'));
+    card.append(refScopeList(ref));
+    const actions = make('div',undefined,'ref-actions'), open = make('button',t('ref.open'),'subtle');
+    open.type = 'button'; open.setAttribute('aria-haspopup','dialog'); open.setAttribute('aria-label',t('ref.open')+' · '+title);
+    open.addEventListener('click',() => openDoc(refDoc(ref),open,ref));
+    actions.append(open);
+    const href = allowedUrl(ref.url);
+    if (href) {
+      const link = make('a',t('drawer.link'),'doc-link');
+      link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.setAttribute('aria-label',t('drawer.link')+' · '+title);
+      actions.append(link);
+    } else actions.append(make('span',t('ref.noLink'),'hint'));
+    card.append(actions);
+    return card;
+  }
+  // listId holds the claim evidence; groupId is the reference group, whose list is groupId + 'List'.
+  function renderEvidence(listId, groupId, row) {
+    const refs = relatedRefs(row);
+    const rightsGap = row.risk_code === 'IP_LICENSE' && row.workflow_state === 'pending' && !noSourceDecision(row);
+    renderSources($(listId),list(row.evidence).slice(0,1),refs.length ? 'ref.noClaim' : rightsGap ? 'ref.rightsRequest' : 'noEvidence');
+    const nodes = refs.slice(0,3).map(refCard), rest = refs.slice(3);
+    if (rest.length) {
+      const more = make('details',undefined,'ref-more');
+      more.append(make('summary',t('ref.more',rest.length)),...rest.map(refCard));
+      nodes.push(more);
+    }
+    $(groupId+'List').replaceChildren(...nodes);
+    hidden(groupId,!refs.length);
+  }
+  // List label order: backend title_key (preset or queue topic), then a plain title, then a topic fallback.
+  // Raw inquiry text, identifiers and hashes are never used as a label.
+  const topicByRisk = {MINOR_DISPUTE:'payment',IP_LICENSE:'rights',PRIVACY_REQUEST:'privacy',ACCOUNT_REVIEW:'account'};
+  function caseTitle(item) {
+    const key = typeof item?.title_key === 'string' ? item.title_key : '';
+    if (/^(?:sc_[a-z0-9_]+|queue\.topic\.[a-z0-9_]+)$/.test(key) && Array.isArray(dictionary[key])) return t(key);
+    const title = typeof item?.title === 'string' ? squash(item.title) : '';
+    const sameCase = item && state.selected && state.selected.review_id === item.review_id ? state.selected : null;
+    const raw = squash(item?.case_text ?? sameCase?.case_text).toLowerCase(), probe = title.replace(/[….\s]+$/,'').toLowerCase();
+    const unsafe = title.length < 2 || title.length > 80 || /[\u0000-\u001f\u007f]/.test(title) ||
+      /[0-9a-f]{12,}/i.test(title) || /^[\w.:#-]{20,}$/.test(title) || /[\w.+-]+@[\w-]+\.[\w.-]+/.test(title) ||
+      [item?.review_id,item?.uid,item?.user_id].some(id => plain(id) && title.includes(plain(id))) ||
+      (raw && probe.length >= 6 && raw.includes(probe));
+    return unsafe ? t('queue.topic.'+(topicByRisk[item?.risk_code] || 'generic')) : title;
   }
   function localizedOwner(row) {
     const code = row?.owner?.code || row?.owner_code || row?.risk_code || row?.code;
@@ -311,7 +436,7 @@
     text('replyHint',t(d.copy_lock?'waitingReply':'cs.reply.hint'));
     $('copy').disabled = d.copy_lock!==false || !['draft','interim'].includes(d.copy_kind) || !d.review_id || !state.edits.trim();
     $('refresh').disabled=!d.review_id;
-    renderSources($('evidence'),list(d.evidence).slice(0,1),'noEvidence');
+    renderEvidence('evidence','relatedRefs',d);
     $('template').replaceChildren(...(d.template?[sourceRow(d.template)]:[]));hidden('template',!d.template);
     for (const id of ['reason','assignment','drift']) $(id).parentElement.hidden=$(id).hidden;
     for(const id of ['userContext','internal','template']) { const block=$(id).closest('.block');if(block)block.hidden=$(id).hidden; }
@@ -382,27 +507,39 @@
   }
   function renderQueue() {
     const container=$('queue');container.replaceChildren();
+    if (observer()) return;
     if (!state.cases.length) {container.append(make('p',t('empty'),'muted'));return;}
     for(const item of state.cases) {
+      // The label is the human title. The row still opens its own record through the actual review_id.
       const button=make('button',undefined,'doc-row');button.type='button';
       button.setAttribute('aria-pressed',String(item.review_id===state.selected?.review_id));
-      button.append(make('span',[item.review_id,t(item.workflow_state)].filter(Boolean).join(' · '),'row-title'),
-        make('span',[item.service,item.lang,localizedOwner(item),formatTime(item.created_at)].filter(Boolean).join(' · '),'row-meta'));
+      const meta=make('span',undefined,'row-meta'), status=item.workflow_state?t(item.workflow_state):'';
+      const rest=[item.service,item.lang,localizedOwner(item),formatTime(item.created_at)].filter(Boolean).join(' · ');
+      if(status)meta.append(make('span',status,'row-state'));
+      if(rest)meta.append((status?' · ':'')+rest);
+      button.append(make('span',caseTitle(item),'row-title'),meta);
       button.addEventListener('click',()=>selectCase(item.review_id));
       container.append(button);
     }
   }
   function renderCase() {
-    const item=state.selected;hidden('reviewForm',!item);
+    const item=observer()?null:state.selected;hidden('reviewForm',!item);
     renderHandoff('reviewHandoff',item);
     renderRightsScope($('opsRights'),item);
-    if(!item)return;
+    if(!item){
+      for(const id of ['reviewCaseTitle','reviewState','reviewRef','reviewText','caseReported','previewText','memoText'])text(id,'');
+      $('reviewEvidence').replaceChildren();$('reviewRelatedList').replaceChildren();hidden('reviewRelated',true);
+      return;
+    }
     hidden('compareReview',!hasBannerComparison(item));
-    text('reviewRef',[printableId(item),t(item.workflow_state)].join(' · '));
+    text('reviewCaseTitle',caseTitle(item));
+    text('reviewState',item.workflow_state?t(item.workflow_state):'');hidden('reviewState',!item.workflow_state);
+    $('reviewState').dataset.tone=({pending:'warn',interim_approved:'ok',ready:'ok'})[item.workflow_state] || 'neutral';
+    text('reviewRef',plain(item.review_id) || '—');
     text('reviewText',[t(item.risk_code),ownerDisplay(item),item.service || item.detected_service,item.lang].filter(Boolean).join(' · '));
     text('caseReported',item.case_text || '');
     $('caseReported').lang=String(item.lang || 'ko').toLowerCase();hidden('reportedBlock',!item.case_text);
-    renderSources($('reviewEvidence'),list(item.evidence).slice(0,1),'noEvidence');
+    renderEvidence('reviewEvidence','reviewRelated',item);
     text('previewText',item.interim_preview);$('previewText').lang=String(item.lang||'ko').toLowerCase();
     hidden('previewBlock',!item.interim_preview);
     hidden('memoBlock',item.workflow_state!=='pending'||!rolePermits('ops'));
@@ -417,6 +554,7 @@
     $('approve').disabled=!writable;$('reject').disabled=!writable;$('reviewReason').readOnly=!writable;
   }
   async function selectCase(id) {
+    if(observer())return;
     const stamp=++state.panelVersion;
     try {
       const item=await request('api/cases/'+safeId(id));
@@ -489,41 +627,63 @@
     body.split(re).forEach((piece,i)=>frag.append(i%2?make('mark',piece):document.createTextNode(piece)));
     el.replaceChildren(frag);
   }
+  // The selected reference excerpt is shown from the case row itself, so it survives an empty or missing API body.
+  function renderDrawerRef() {
+    const ref=state.drawerRef;
+    hidden('drawerRef',!ref);
+    if(!ref){text('drawerRefQuote','');$('drawerRefScope').replaceChildren();return;}
+    const snip=refSnip(ref), lang=plain(ref.lang) || plain(ref.locale);
+    text('drawerRefQuote',snip);hidden('drawerRefQuote',!snip);hidden('drawerRefEmpty',Boolean(snip));
+    if(lang)$('drawerRefQuote').lang=lang.toLowerCase();else $('drawerRefQuote').removeAttribute('lang');
+    $('drawerRefScope').replaceChildren(refScopeList(ref));
+  }
   function renderDrawer() {
+    renderDrawerRef();
     const d=state.drawer;if(!d)return;
-    text('drawerTitle',d.title || String(d.id));
-    text('drawerMeta',[identity(d),t(d.doc_type || 'faq'),d.is_stale?t('stale'):''].filter(Boolean).join(' · '));
-    markText($('drawerBody'),d.body || (state.online?t('missingBody'):t('staticBody')));
-    const href=allowedUrl(d.url);hidden('drawerLink',!href);
+    const ref=state.drawerRef, snip=refSnip(ref), body=typeof d.body==='string'?d.body:'';
+    text('drawerTitle',d.title || (d.id!=null?String(d.id):t('ref.untitled')));
+    text('drawerMeta',[identity(d),t(d.doc_type || (state.drawerLocal?'':'faq')),d.is_stale?t('stale'):''].filter(Boolean).join(' · '));
+    // A body that is empty or only repeats the excerpt is not printed a second time.
+    if(snip && (!body.trim() || squash(body)===squash(snip)))text('drawerBody',t('ref.snipOnly'));
+    else markText($('drawerBody'),d.body || (state.online?t('missingBody'):t('staticBody')));
+    const href=(ref && allowedUrl(ref.url)) || allowedUrl(d.url);hidden('drawerLink',!href);
     if(href){$('drawerLink').href=href;$('drawerLink').rel='noopener noreferrer';$('drawerLink').target='_blank';}else $('drawerLink').removeAttribute('href');
-    hidden('quarantineBox',!can('quarantine') || !d.id);text('quarantine',t(d.is_stale?'staleOff':'staleOn'));
+    hidden('quarantineBox',!can('quarantine') || !d.id || state.drawerLocal);text('quarantine',t(d.is_stale?'staleOff':'staleOn'));
     $('siblings').replaceChildren();
     if(state.siblings.length){
       $('siblings').append(make('h3',t('related')),...state.siblings.map(other=>sourceRow({...other,service:other.service||d.service,doc_type:other.doc_type||d.doc_type})));
     }
   }
   let drawerOpener;
-  async function openDoc(d,opener) {
+  // ref is the related_references row the reader picked. It adds a read-only excerpt and no action.
+  async function openDoc(d,opener,ref) {
     const v=++state.drawerVersion;
     if(!$('drawer').open){drawerOpener=opener;$('drawer').showModal();$('drawerClose').focus();}
-    state.drawer=null;state.siblings=[];
-    text('drawerTitle',d.title || '');text('drawerMeta','');text('drawerBody',t('searching'));text('drawerFeedback','');$('siblings').replaceChildren();
+    state.drawer=null;state.siblings=[];state.drawerRef=ref || null;state.drawerLocal=false;
+    text('drawerTitle',plain(d.title));text('drawerMeta','');text('drawerBody',t('searching'));text('drawerFeedback','');$('siblings').replaceChildren();
     hidden('quarantineBox',true);hidden('drawerLink',true);$('quarantineReason').value='';
+    renderDrawerRef();
+    // Without a loaded document the drawer falls back to the reference row itself: excerpt, scope and source link.
+    const local=()=>{state.drawer=refDoc(ref);state.siblings=[];state.drawerLocal=true;renderDrawer();};
     try{
-      const response=state.online ? await request('api/doc/'+safeId(d.id)) : {doc:d,siblings:[]};
+      const response=state.online && !(ref && d.id==null) ? await request('api/doc/'+safeId(d.id)) : {doc:d,siblings:[]};
       if(v!==state.drawerVersion)return;
+      if(ref && !response?.doc){local();return;}
       state.drawer=response.doc;state.siblings=list(response.siblings);renderDrawer();
-    }catch(e){if(v===state.drawerVersion)text('drawerBody',e.message);}
+    }catch(e){
+      if(v!==state.drawerVersion)return;
+      if(ref)local();else text('drawerBody',e.message);
+    }
   }
   async function quarantine() {
-    const doc=state.drawer, version=state.drawerVersion, reason=$('quarantineReason').value.trim();
-    if(!doc || !can('quarantine'))return;
+    const doc=state.drawer, version=state.drawerVersion, reason=$('quarantineReason').value.trim(), ref=state.drawerRef;
+    if(!doc || !can('quarantine') || state.drawerLocal)return;
     if(!reason){text('drawerFeedback',t('needReason'));$('quarantineReason').focus();return;}
     $('quarantine').disabled=true;
     try{
       await request('api/stale',{doc_id:doc.id,is_stale:!doc.is_stale,reason});
       if(version!==state.drawerVersion)return;
-      await openDoc(doc,drawerOpener);text('drawerFeedback',t('staleSaved'));
+      await openDoc(doc,drawerOpener,ref || undefined);text('drawerFeedback',t('staleSaved'));
       await search();
     }catch(e){if(version===state.drawerVersion)text('drawerFeedback',e.message);}
     finally{$('quarantine').disabled=false;}
@@ -660,8 +820,12 @@
     if(list(e?.evals).length)box.append(make('h3',t('opActions')));
     for(const row of list(e?.evals))appendRecord(box,[row.review_id || '',t(row.human_verdict),formatTime(row.created_at)].filter(Boolean).join(' · '),row.notes || row.title || '');
     if(!box.children.length)box.append(make('p',t('empty'),'muted'));
-    const dri=$('driList');dri.replaceChildren();
-    for(const r of list(state.load?.dri_routing)){
+    // Owner routing is shown only with rows the backend sent to a full-view evaluator. Otherwise the heading goes too.
+    const dri=$('driList'), scope=state.load?.stats?.catalogue?.scope;dri.replaceChildren();
+    const driRows=can('eval') && !observer() && (scope==null || scope==='full') ?
+      list(state.load?.dri_routing).filter(r=>r && typeof r==='object' && localizedOwner(r)) : [];
+    hidden('driBlock',!driRows.length);
+    for(const r of driRows){
       const hours=String(r.sla || '').match(/\d+/)?.[0];
       appendRecord(dri,localizedOwner(r),[r.code,r.channel,hours?t('demoDeadline',hours+' h'):''].filter(Boolean).join(' · '));
     }
@@ -721,10 +885,18 @@
     $('searchForm').addEventListener('submit',search);
     for(const id of ['kbService','kbLocale','docType','staleOnly','driftOnly'])$(id).addEventListener('change',()=>search());
     $('drawerClose').addEventListener('click',()=>$('drawer').close());
-    $('drawer').addEventListener('close',()=>{state.drawerVersion++;state.drawer=null;drawerOpener?.focus();});
+    $('drawer').addEventListener('close',()=>{state.drawerVersion++;state.drawer=null;state.drawerRef=null;state.drawerLocal=false;drawerOpener?.focus();});
     $('drawer').addEventListener('click',e=>{if(e.target===$('drawer')){const r=$('drawer').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('drawer').close();}});
     $('quarantine').addEventListener('click',quarantine);$('runEval').addEventListener('click',()=>loadEval(true));
   }
+  // Public practice deep links (?case=<name>). Each replays one synthetic preset inside this browser.
+  // Every preset has its own sessionStorage key, and a stored record is reused only while it is still pending
+  // and carries that preset's own text, so a reload keeps the same ID and one link cannot restore another's record.
+  const practiceEntries = new Map([
+    ['rights',{preset:'sc_edge4_unknown_ip',key:'darkops-rights-practice-entry',risk:'IP_LICENSE'}],
+    ['minor',{preset:'sc_edge1_minor',key:'darkops-minor-practice-entry'}],
+    ['transfer',{preset:'sc_edge3_vip',key:'darkops-transfer-practice-entry'}]
+  ]);
   async function boot() {
     const standalone=location.protocol==='file:' || location.pathname.startsWith('/final/');
     state.demo=Boolean(standalone&&window.DarkOpsDemo?.request);
@@ -734,18 +906,21 @@
     }
     state.pane=state.load?.role==='ops'?'ops':state.load?.role==='hq'?'eng':'cs';
     bind();renderChrome();renderResult();renderCase();
-    const rightsEntry=state.demo && !observer() && can('analyze') && new URL(location.href).searchParams.get('case')==='rights';
-    if(rightsEntry){
-      $('preset').value='sc_edge4_unknown_ip';
+    // Practice deep links run only in the browser demo for a user who may analyse. A live server or an
+    // observer view ignores ?case=, and arriving through one never approves, copies or sends anything.
+    const entryName=state.demo && !observer() && can('analyze') ? new URL(location.href).searchParams.get('case') : null;
+    const entry=practiceEntries.get(entryName);
+    if(entry){
+      $('preset').value=entry.preset;
       if($('preset').value){
         $('preset').dispatchEvent(new Event('change'));
-        const receiptKey='darkops-rights-practice-entry';
+        const receiptKey=entry.key;
         let restored=false;
         try {
           const previous=sessionStorage.getItem(receiptKey);
           if(previous && /^[a-f0-9]{24}$/.test(previous)) {
             const report=await request('api/cases/'+safeId(previous));
-            if(report.workflow_state==='pending' && report.risk_code==='IP_LICENSE' && report.case_text===$('caseText').value) {
+            if(report.workflow_state==='pending' && (!entry.risk || report.risk_code===entry.risk) && report.case_text===$('caseText').value) {
               acceptResult(report);restored=true;
             }
           }
@@ -754,8 +929,15 @@
           await analyze({preventDefault(){}});
           if(state.result?.review_id)try{sessionStorage.setItem(receiptKey,state.result.review_id);}catch{}
         }
-        const panel=$('csRights').querySelector('details');
-        if(panel){panel.open=true;panel.scrollIntoView({block:'start'});}
+        if(entryName==='rights'){
+          const panel=$('csRights').querySelector('details');
+          if(panel){panel.open=true;panel.scrollIntoView({block:'start'});}
+        } else if(state.result){
+          // Decision line first, then the evidence block is brought into view and takes focus.
+          const target=$('evidenceBlock');
+          $('result').scrollIntoView({block:'start'});
+          target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
+        }
       }
     }
     if(!observer())await search();
