@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +26,38 @@ try {
   };
   const base = 'https://room.example';
   const call = (url, options={}) => worker.fetch(new Request(base+url,options),{DB:db});
+  const publicFiles = ['index.html','fallback_index.js','assets/desk.css','assets/desk.js',
+    'assets/i18n.js','assets/demo-data.js','assets/demo.js'];
+  const existingStamp = await call('/final/release.json');
+  assert.equal((await call('/final/integrity.json')).status, existingStamp.status);
+
+  // A stamped fixture exercises release builds even in development checkouts.
+  const fixture = path.join(directory, 'fixture');
+  const buildDir = path.join(fixture, 'deployment');
+  await fs.mkdir(path.join(fixture, 'assets'), {recursive:true});
+  await fs.mkdir(buildDir, {recursive:true});
+  await fs.copyFile(new URL('build.mjs',import.meta.url), path.join(buildDir,'build.mjs'));
+  await fs.cp(new URL('worker/',import.meta.url), path.join(buildDir,'worker'), {recursive:true});
+  for (const name of publicFiles) await fs.copyFile(new URL('../'+name,import.meta.url),path.join(fixture,name));
+  await fs.appendFile(path.join(fixture,'index.html'), '\r\n<!-- 원본 해시 검사 -->\r\n');
+  const identity = {version:'v1.1.1',commit:'c'.repeat(40)};
+  await fs.writeFile(path.join(fixture,'release.json'),JSON.stringify(identity)+'\n');
+  const fixtureBuild = await import(pathToFileURL(path.join(buildDir,'build.mjs')));
+  const fixtureOut = path.join(directory,'stamped.mjs');
+  await fixtureBuild.build(fixtureOut);
+  const releaseWorker = (await import(pathToFileURL(fixtureOut))).default;
+  const fetchAsset = name=>releaseWorker.fetch(new Request(base+'/final/'+name),{DB:db});
+  const integrity = await fetchAsset('integrity.json');
+  assert.equal(integrity.status,200);
+  assert.match(integrity.headers.get('Content-Type'),/^application\/json/);
+  const manifest = await integrity.json();
+  const expectedFiles = {};
+  for (const name of [...publicFiles,'release.json']) {
+    const bytes = await fs.readFile(path.join(fixture,name));
+    assert.deepEqual(Buffer.from(await (await fetchAsset(name)).arrayBuffer()),bytes);
+    expectedFiles[name] = createHash('sha256').update(bytes).digest('hex');
+  }
+  assert.deepEqual(manifest,{...identity,algorithm:'sha256',files:expectedFiles});
   const page = await call('/final/');
   assert.equal(page.status,200);
   assert.match(await page.text(),/assets\/demo\.js/);
@@ -61,6 +94,7 @@ try {
   console.log('Standalone final Worker passed: public assets, read-only room 19→20, retry, and writer isolation.');
 } finally {
   connection.close();
-  await fs.unlink(outputFile).catch(error => { if (error.code!=='ENOENT') throw error; });
-  await fs.rmdir(directory);
+  if (path.dirname(path.resolve(directory)) !== path.resolve(os.tmpdir()) ||
+      !path.basename(directory).startsWith('darkops-final-worker-')) throw new Error('Unexpected test directory.');
+  await fs.rm(directory,{recursive:true,force:true,maxRetries:3});
 }

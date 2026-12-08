@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -25,6 +26,11 @@ export async function build(file = path.join(here,'dist/server/index.js')) {
     if (!/^v\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(stamp.version) ||
         !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(stamp.commit)) throw new Error('Invalid source manifest');
     assets['/final/release.json'] = ['application/json; charset=utf-8', raw];
+    const files = Object.fromEntries([...publicFiles, 'release.json'].map(name => [
+      name, createHash('sha256').update(assets['/final/' + name][1], 'utf8').digest('hex')
+    ]));
+    assets['/final/integrity.json'] = ['application/json; charset=utf-8',
+      JSON.stringify({version:stamp.version, commit:stamp.commit, algorithm:'sha256', files}) + '\n'];
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }

@@ -1,6 +1,6 @@
 # 비공개 소스의 버전을 공개 시연으로 배포하기
 
-소스의 기준은 [비공개 GitHub 저장소](https://github.com/johnwhistle-sb/darkops-cx-harness)다. `v1.0.0`은 이전 Windows ZIP을 복원한 기준 버전이며 커밋은 `93c49180c14b046869b392f38e4fed3dea8a6373`이다. 다음 순서는 `v1.1.0`을 예로 든다.
+소스의 기준은 [비공개 GitHub 저장소](https://github.com/johnwhistle-sb/darkops-cx-harness)다. `v1.0.0`은 이전 Windows ZIP을 복원한 기준 버전이며 커밋은 `93c49180c14b046869b392f38e4fed3dea8a6373`이다. 다음 순서는 `v1.1.1`을 예로 든다.
 
 ## 1. 태그와 릴리스 파일
 
@@ -8,10 +8,10 @@
 
 ## 2. 공개 파일 반입
 
-PowerShell에서 비공개 소스 체크아웃을 연다. `$version`은 배포할 태그이고 `$assetDir`은 [해당 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases/tag/v1.1.0)의 `darkops-cx-v1.1.0-public.zip`과 `SHA256SUMS`를 내려받은 디렉터리다.
+PowerShell에서 비공개 소스 체크아웃을 연다. `$version`은 배포할 태그이고 `$assetDir`은 [해당 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases/tag/v1.1.1)의 `darkops-cx-v1.1.1-public.zip`과 `SHA256SUMS`를 내려받은 디렉터리다.
 
 ~~~powershell
-$version = 'v1.1.0'
+$version = 'v1.1.1'
 git fetch origin --tags
 $commit = (git rev-parse --verify "refs/tags/${version}^{commit}").Trim()
 $assetDir = (Resolve-Path (Join-Path $env:USERPROFILE "Downloads\darkops-release\$version")).Path
@@ -39,18 +39,23 @@ $live = Invoke-RestMethod "$origin/final/release.json"
 if ($live.version -ne $version -or $live.commit -ne $commit) { throw '공개 버전과 Git 태그의 커밋이 다릅니다.' }
 ~~~
 
-수신한 아카이브의 SHA-256과 공개 파일 7개의 바이트까지 비교할 수 있다. 예를 들어 PowerShell 7에서는 다음 검사를 실행한다.
+### Worker 원본과 브라우저 전달 결과
+
+배포 시 공개 ZIP 8개 파일을 Worker의 응답 표에 담는다. 빌드 코드는 여기에 저장한 실제 UTF-8 내용으로 각 파일의 SHA-256을 계산해 /final/integrity.json을 만든다. 이 표에는 버전·전체 커밋·알고리즘·원본 8개 파일의 해시가 담긴다. 태그에서 독립적으로 확인한 커밋과 비공개 릴리스에서 받은 공개 ZIP을 기준으로 삼는다.
+
+비공개 소스 체크아웃 루트에서 다음 명령을 실행한다. 인증 정보 없이 공개 URL에 GET을 보낸다.
 
 ~~~powershell
-$probe = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $probe 'release')
-$publicFiles = 'index.html','fallback_index.js','assets/desk.css','assets/desk.js','assets/i18n.js','assets/demo-data.js','assets/demo.js','release.json'
-foreach ($name in $publicFiles) {
-    $download = Join-Path $probe 'served-asset.bin'
-    Invoke-WebRequest "$origin/final/$name" -OutFile $download
-    $expectedHash = (Get-FileHash (Join-Path $probe "release/$name") -Algorithm SHA256).Hash
-    if ((Get-FileHash $download -Algorithm SHA256).Hash -ne $expectedHash) { throw "파일 불일치: $name" }
-}
+python -B deployment/verify_public_release.py --archive $archive --version $version --commit $commit --origin $origin
 ~~~
+
+| 확인 대상 | 판정 |
+| --- | --- |
+| Worker 빌드 원본 | ZIP의 파일명·릴리스 ID와 빌드 해시 8/8이 일치해야 한다. |
+| 공개 HTTP의 JS·CSS·버전 표식 | HTML 외 7개 파일은 응답 바이트와 ZIP 원본이 각각 일치해야 한다. |
+| 공개 HTML | 원본과 동일하면 byte_identical이다. 현재 Cloudflare 전송 경로에서는 HTML의 닫는 body 태그 직전에 플랫폼 스크립트가 추가되는 경우가 관찰됐다. 도구는 원본 바이트 전체 보존, 알려진 삽입 위치·단일 스크립트 형태, 앱 요소와 스크립트 참조를 확인해 cdn_script_before_body_close로 별도 기록한다. 다른 변경은 검사를 실패시킨다. |
+| 브라우저 실행 | HTML 구조 검사를 마친 뒤 새 브라우저에서 공개 데스크가 표시되는지, 합성 문의의 근거 요청 카드·복사·관찰 링크가 동작하는지 별도로 확인한다. 스크립트 표식만으로 정상 렌더링이나 제공자 신원을 입증할 수 없다. |
+
+Cloudflare 스크립트가 추가된 경우 기록 예시는 **원본 8/8, 비HTML 전송본 7/7, HTML 플랫폼 삽입 확인, 브라우저 실측 결과**다. 해당 응답은 HTML 바이트 동일로 집계하지 않는다. 사이트 관리자가 CDN 설정을 변경할 필요는 없다. 버전 표식이 없는 개발용 빌드는 릴리스와 원본 해시 URL을 제공하지 않는다.
 
 오류가 발견되면 일치가 확인된 이전 Sites 배포 버전을 선택한다. 매니페스트가 있는 이전 GitHub 릴리스에서는 그 태그·커밋·공개 ZIP으로 2~3단계를 다시 실행할 수도 있다. 다시 게시한 뒤 같은 URL로 커밋과 파일을 확인한다.
