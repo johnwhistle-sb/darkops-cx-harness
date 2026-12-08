@@ -17,6 +17,17 @@ export async function build(file = path.join(here,'dist/server/index.js')) {
     assets['/final/' + name] = asset;
     if (name === 'index.html') assets['/final/'] = asset;
   }
+  // The tagged Windows release includes its immutable source identity. A development checkout
+  // intentionally has no published version until the private release is packaged.
+  try {
+    const raw = await fs.readFile(path.join(project, 'release.json'), 'utf8');
+    const stamp = JSON.parse(raw);
+    if (!/^v\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(stamp.version) ||
+        !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(stamp.commit)) throw new Error('Invalid source manifest');
+    assets['/final/release.json'] = ['application/json; charset=utf-8', raw];
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
   const modules = await Promise.all(['http.js','final-room.js','entry.js'].map(name =>
     fs.readFile(path.join(here,'worker',name),'utf8')));
   const source = ['const ASSETS = ' + JSON.stringify(assets) + ';', ...modules].join('\n');
