@@ -139,11 +139,60 @@
     return {status,request,grant,checks,fixture:true,changes_case:false,provenance:'synthetic_fixture',
       missing_record_fields:[],rows:[{status,grant,checks,missing_record_fields:[]}]};
   }
+  function audit(path, body) {
+    const snapshot = data.audit;
+    if (!snapshot) error('404');
+    const storageKey = 'audit:' + snapshot.id;
+    let review = get(storageKey);
+    const envelope = () => copy({snapshot, review, can_review:true, practice:true});
+    if (path === '/api/audit') return envelope();
+
+    const event = (action, actor) => ({action, actor, at:stamp()});
+    if (path === '/api/audit/scan') {
+      if (snapshot.state === 'candidate' && !review) {
+        review = {id:snapshot.id, status:'pending', reason:'', actor:'demo',
+                  history:[event('opened','demo')]};
+        set(storageKey,review);
+      }
+      return envelope();
+    }
+
+    if (snapshot.state !== 'candidate' || !review || body?.id !== review.id) error('409');
+    if (path === '/api/audit/reply') {
+      if (review.status !== 'applied') error('409');
+      return {text:snapshot.candidate_text + '\n' + snapshot.reference.url};
+    }
+
+    let target, reason;
+    if (path === '/api/audit/decision') {
+      target = body.decision;
+      reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (!['keep','revise','hold'].includes(target) || reason.length > 800) error('400');
+      if (!reason) error('422');
+      if (target === review.status && reason === review.reason) return envelope();
+      if (!['pending','hold'].includes(review.status)) error('409');
+    } else if (path === '/api/audit/apply') {
+      if (review.status === 'applied') return envelope();
+      if (review.status !== 'revise') error('409');
+      target = 'applied';
+      reason = review.reason;
+    } else {
+      error('404');
+    }
+
+    const actor = 'demo reviewer';
+    review = {...review, status:target, reason, actor, history:[...review.history,event(target,actor)]};
+    set(storageKey,review);
+    return envelope();
+  }
+
+
   function api(path,body) {
     const url=new URL(path,'https://exercise.invalid/'), p=url.pathname;
     if(p==='/api/load')return {role:'demo',owner_code:'',stats:data.stats,capabilities:{analyze:true,approve:true,eval:true,quarantine:false},
       scenarios:data.scenarios,evals:[],initial_docs:[],dri_routing:[],golden:goldens(),eval_kpi:basicMetrics(),
       live:live(),demo_storage:storage?'browser':'memory'};
+    if(p==='/api/audit'||p.startsWith('/api/audit/'))return audit(p,body);
     if(p==='/api/localization/edge2')return copy(data.diff[url.searchParams.get('target')||'ES']||error('400'));
     if(p==='/api/rights/check')return body?error('403'):demoRights(url.searchParams);
     if(p==='/api/evals/stress')return copy(data.stress);

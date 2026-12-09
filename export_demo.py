@@ -46,6 +46,7 @@ def generate():
     with tempfile.TemporaryDirectory() as tmp, patch.object(domain,"EVAL_DB",str(Path(tmp)/"demo.sqlite3")):
         client = domain.app.test_client()
         load = client.get("/api/load").get_json()
+        audit = client.get("/api/audit").get_json()["snapshot"]
         examples, scenarios = {}, []
         originals = {s["id"]:s for s in domain.SAMPLE_SCENARIOS}
         for row in load["scenarios"]:
@@ -66,7 +67,7 @@ def generate():
                               has_verified_evidence=bool(r["evidence"]),copy_lock=r["copy_lock"]))
         counts = load["stats"]["by_type"]
         public = catalogue(counts,{"faq","legal"},0,"public")
-        return dict(version=2, scenarios=scenarios, examples=examples, panel=panel,title_topics=TOPICS,
+        return dict(version=2, audit=audit, scenarios=scenarios, examples=examples, panel=panel,title_topics=TOPICS,
                     request_rules=REQUEST_RULES,rights={"request":DEMO_DEFAULT,"grant":DEMO_GRANT},
                     stats=dict(total=public["total"],visible_total=public["visible"],stale_cnt=public["quarantined"],catalogue=public),
                     stress=stress_report(domain),diff={k:edge2(domain,k) for k in ("EN","ES")})

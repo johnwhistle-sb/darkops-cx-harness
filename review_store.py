@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS operator_actions (
     id INTEGER PRIMARY KEY, review_id TEXT NOT NULL REFERENCES reviews(review_id), created_at TEXT NOT NULL,
     workflow_state TEXT NOT NULL, human_verdict TEXT NOT NULL, notes TEXT NOT NULL, edited_reply TEXT NOT NULL,
     UNIQUE(review_id,workflow_state,human_verdict,notes,edited_reply));
+CREATE TABLE IF NOT EXISTS audit_reviews (
+    review_id TEXT PRIMARY KEY, status TEXT NOT NULL, reason TEXT NOT NULL,
+    actor TEXT NOT NULL, history TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS golden_snapshot (
     slot INTEGER PRIMARY KEY CHECK(slot=1), created_at TEXT NOT NULL, results TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS replay_samples (

@@ -9,7 +9,8 @@
   try { ui = languages.includes(localStorage.getItem('darkops-ui')) ? localStorage.getItem('darkops-ui') : 'ko'; } catch {}
   const state = {online:false, demo:false, load:null, pane:'cs', result:null, selected:null, cases:[],
     evaluation:null, live:null, stress:null, liveRequest:0, evalBusy:false, diff:null, diffVersion:0, diffFormat:'slack',
-    docs:[], drawer:null, siblings:[], version:0, searchVersion:0, drawerVersion:0, panelVersion:0, edits:'', replyTone:'standard'};
+    docs:[], drawer:null, siblings:[], version:0, searchVersion:0, drawerVersion:0, panelVersion:0, edits:'', replyTone:'standard',
+    audit:null, auditError:'', auditBusy:false, auditReply:null};
   const services = ['HelloKittySweetDays','LivlyIsland','Pokecolo','PokecoloTwin','ENSAPIA'];
   const locales = ['KO','JA','EN','ZH-TW','ES'];
   const safeId = id => encodeURIComponent(String(id));
@@ -61,16 +62,18 @@
       {ko:'ko-KR',ja:'ja-JP',en:'en-GB'}[ui],{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short',hourCycle:'h23'}
     ).format(date) + ' UTC+9';
   }
+  const panes = [['audit','navAudit'],['cs','navCs'],['ops','navOps'],['eng','navEng']];
   function rolePermits(pane) {
     if (!state.online) return false;
     if (observer()) return pane==='eng';
+    if (pane === 'audit') return true;
     if (pane === 'cs') return can('analyze') && state.load.role!=='ops';
     if (pane === 'ops') return state.demo || state.load?.role === 'ops' || state.load?.role === 'hq';
     return pane==='eng';
   }
   function showPane(pane, focus=false) {
-    state.pane = rolePermits(pane) ? pane : ['cs','ops','eng'].find(rolePermits) || null;
-    for (const [key,nav] of [['cs','navCs'],['ops','navOps'],['eng','navEng']]) {
+    state.pane = rolePermits(pane) ? pane : ['cs','ops','eng','audit'].find(rolePermits) || null;
+    for (const [key,nav] of panes) {
       const active = state.pane === key;
       hidden(nav,observer()&&key!=='eng');
       $(nav).disabled=!rolePermits(key); $(nav).setAttribute('aria-pressed',String(active));
@@ -80,7 +83,7 @@
     }
     document.querySelector('.worknav').hidden=!state.online || observer();
     hidden('kbPanel',observer());
-    if (focus && state.pane) $(state.pane==='cs'?'caseText':state.pane==='ops'?'queueRefresh':'engTitle').focus();
+    if (focus && state.pane) $(({audit:'auditTitle',cs:'caseText',ops:'queueRefresh'})[state.pane] || 'engTitle').focus();
   }
   function renderChrome() {
     document.documentElement.lang = ui;
@@ -746,6 +749,171 @@
     try{await navigator.clipboard.writeText(value);text('locFeedback',t('copied'));}
     catch{field.focus();field.select();let ok=false;try{ok=document.execCommand('copy');}catch{}text('locFeedback',t(ok?'copied':'copyManual'));}
   }
+  // Shadow audit: one stored public document and its language variants. Everything shown is the api/audit
+  // envelope. The browser fetches nothing live and never opens a decision, an apply or a reply on its own.
+  const auditOrder = ['JA','EN','ZH-TW'];
+  const auditSnapStates = ['candidate','aligned','unavailable'];
+  const auditStatuses = ['pending','keep','revise','hold','applied'];
+  function auditStage(review, status) {
+    if (!review) return {current:'scan',done:[],skipped:[]};
+    if (status === 'keep') return {current:'',done:['scan','review'],skipped:['apply','reply']};
+    if (status === 'revise') return {current:'apply',done:['scan','review'],skipped:[]};
+    if (status === 'applied') return {current:'reply',done:['scan','review','apply'],skipped:[]};
+    return {current:'review',done:['scan'],skipped:[]};
+  }
+  // flag is the one server-reported fact for this document: {label,tone}. Titles and quotes keep their own language.
+  function auditCard(src, flag) {
+    const card = make('article',undefined,'audit-src'), head = make('div',undefined,'audit-src-head');
+    const lang = plain(src.lang), title = plain(src.title) || t('ref.untitled');
+    const quote = typeof src.quote === 'string' ? src.quote.trim() : '';
+    head.append(make('span',lang.toUpperCase() || '—','audit-lang'));
+    if (flag) {
+      const tag = make('span',flag.label,'tag');
+      tag.dataset.tone = flag.tone; card.dataset.tone = flag.tone; head.append(tag);
+    }
+    const heading = make('h4',title,'row-title');
+    if (lang && plain(src.title)) heading.lang = lang.toLowerCase();
+    card.append(head,heading);
+    if (quote) {
+      const block = make('blockquote',quote,'source-quote');
+      if (lang) block.lang = lang.toLowerCase();
+      card.append(block);
+    } else card.append(make('p',t('ref.noSnip'),'hint'));
+    const stamp = formatTime(src.updated_at);
+    if (stamp) card.append(make('p',t('audit.updated',stamp),'row-meta'));
+    const href = allowedUrl(src.url);
+    if (href) {
+      const link = make('a',t('drawer.link'),'doc-link');
+      link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.setAttribute('aria-label',t('drawer.link')+' · '+title);
+      card.append(link);
+    } else card.append(make('p',t('ref.noLink'),'hint'));
+    return card;
+  }
+  function renderAudit() {
+    const env=state.audit, snap=env?.snapshot || {}, busy=state.auditBusy;
+    const review=env?.review && typeof env.review==='object' ? env.review : null;
+    const status=review ? (auditStatuses.includes(review.status) ? review.status : 'unknown') : '';
+    const snapState=auditSnapStates.includes(snap.state) ? snap.state : 'unavailable';
+    const reviewer=Boolean(env?.can_review), stage=auditStage(review,status);
+    const statusLabel=review ? t('audit.status.'+status) : t('audit.noReview');
+    text('auditState',!env ? t(state.auditError?'audit.state.offline':'audit.state.loading') :
+      review ? statusLabel : t('audit.state.'+snapState)+' · '+statusLabel);
+    $('auditState').dataset.tone=!env ? (state.auditError?'warn':'neutral') :
+      review ? ({applied:'ok',keep:'neutral',unknown:'neutral'})[status] || 'warn' : ({candidate:'warn',aligned:'ok'})[snapState] || 'neutral';
+    const reviewId=review ? plain(review.id) : '';
+    text('auditId',[plain(snap.id),reviewId && reviewId!==plain(snap.id) ? t('audit.reviewId',reviewId) : ''].filter(Boolean).join(' → ') || '—');
+    const role=state.load?.role, roleName=Array.isArray(dictionary[role]) ? t(role) : plain(role);
+    text('auditRole',!env ? '' : env.practice ? t(reviewer?'audit.rolePractice':'audit.rolePracticeView') : t(reviewer?'audit.roleReviewer':'audit.roleView',roleName));
+    hidden('auditRole',!env);
+    text('auditNote',!env && state.auditError ? t('audit.unavailable')+' '+state.auditError : '');
+    hidden('auditNote',Boolean(env) || !state.auditError);
+    hidden('auditBody',!env);$('auditRefresh').disabled=busy;
+    if(!env)return;
+    for(const step of $('auditSteps').children){
+      const key=step.dataset.step;
+      if(key===stage.current)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');
+      step.toggleAttribute('data-done',stage.done.includes(key));step.toggleAttribute('data-skipped',stage.skipped.includes(key));
+    }
+    text('auditSnapState',t('audit.state.'+snapState));
+    $('auditSnapState').dataset.tone=({candidate:'warn',aligned:'ok'})[snapState] || 'neutral';
+    text('auditScope',[t('audit.archive'),plain(snap.service),plain(snap.article_id) ? t('audit.article',plain(snap.article_id)) : ''].filter(Boolean).join(' · '));
+    const rank=src=>{const at=auditOrder.indexOf(plain(src.lang).toUpperCase());return at<0?auditOrder.length:at;};
+    const sources=list(snap.sources).filter(src=>src && typeof src==='object').sort((a,b)=>rank(a)-rank(b));
+    $('auditSources').replaceChildren(...(sources.length ? sources.map(src=>auditCard(src,typeof src.has_recommendation==='boolean' ?
+      {label:t(src.has_recommendation?'audit.recYes':'audit.recNo'),tone:src.has_recommendation?'ok':'warn'} : null)) : [make('p',t('audit.noSources'),'muted')]));
+    const reference=snap.reference && typeof snap.reference==='object' ? snap.reference : null;
+    // control_match is the positive control over the three variants: whether all of them prohibit account transfer or sale.
+    const control=typeof snap.control_match==='boolean' ? snap.control_match : null;
+    text('auditControl',control===null ? '' : t(control?'audit.controlYes':'audit.controlNo'));
+    $('auditControl').dataset.tone=control?'ok':'warn';hidden('auditControl',control===null);
+    $('auditReference').replaceChildren(reference ? auditCard(reference,null) : make('p',t('audit.noReference'),'muted'));
+    const candidate=typeof snap.candidate_text==='string' ? snap.candidate_text.trim() : '';
+    text('auditCandidate',candidate);hidden('auditCandidateBlock',!candidate);
+    text('auditCandidateTitle',t(status==='applied'?'audit.candidateApplied':status==='keep'?'audit.candidateKept':'audit.candidate'));
+    hidden('auditCandidateNote',status!=='applied');
+    text('auditStepTitle',t('audit.stepTitle.'+(stage.current || 'closed')));
+    const lineKey=!review ? 'audit.line.'+snapState : status==='pending' ? (reviewer?'':'audit.line.waiting') :
+      status==='hold' ? (reviewer?'audit.line.hold':'audit.line.waiting') : status==='revise' ? (reviewer?'audit.line.revise':'audit.line.reviseWait') : 'audit.line.'+status;
+    text('auditLine',lineKey?t(lineKey):'');hidden('auditLine',!lineKey);
+    const decided=Boolean(review) && status!=='pending';
+    text('auditReasonText',decided?plain(review.reason):'');text('auditActor',decided?plain(review.actor):'');
+    for(const id of ['auditReasonText','auditActor'])$(id).parentElement.hidden=!$(id).textContent;
+    hidden('auditFacts',!$('auditReasonText').textContent && !$('auditActor').textContent);
+    hidden('auditScan',Boolean(review));$('auditScan').disabled=busy;
+    const formKey=review ? reviewId+'|'+status : '';
+    if($('auditForm').dataset.key!==formKey){$('auditForm').dataset.key=formKey;$('auditForm').reset();}
+    hidden('auditForm',!reviewer || !['pending','hold'].includes(status));$('auditDecide').disabled=busy;
+    hidden('auditApplyBlock',!reviewer || status!=='revise');$('auditApply').disabled=busy;
+    // The draft is whatever api/audit/reply returned for this review id while it is applied; any other state shows the lock.
+    const reply=status==='applied' && state.auditReply && state.auditReply.id===review.id ? state.auditReply.text : '';
+    hidden('auditReplyBlock',status!=='applied');
+    hidden('auditReplyLoad',Boolean(reply));$('auditReplyLoad').disabled=busy;
+    hidden('auditReplyBox',!reply);$('auditReply').value=reply;
+    const faq=status==='applied' ? allowedUrl(reference?.url) : '';
+    hidden('auditFaqLink',!faq);
+    if(faq)$('auditFaqLink').href=faq;else $('auditFaqLink').removeAttribute('href');
+    text('auditLock',status==='applied'?'':t('audit.locked',statusLabel));hidden('auditLock',status==='applied');
+    const history=list(review?.history).filter(item=>item && typeof item==='object');
+    $('auditHistory').replaceChildren(...history.map(item=>{
+      const key='audit.action.'+plain(item.action), li=make('li');
+      li.append(make('strong',Array.isArray(dictionary[key])?t(key):plain(item.action)),
+        make('span',[plain(item.actor),formatTime(item.at)].filter(Boolean).join(' · '),'row-meta'));
+      return li;
+    }));
+    hidden('auditHistoryBlock',!history.length);
+  }
+  // Every audit endpoint except reply answers with the same envelope, so each call replaces the whole view.
+  // done is the feedback after success: a string, or a function of the new envelope.
+  async function auditCall(path, body, done, focus) {
+    if(state.auditBusy || !rolePermits('audit'))return false;
+    state.auditBusy=true;if(!state.audit)state.auditError='';
+    text('auditFeedback',state.audit?t('working'):'');renderAudit();
+    let ok=false;
+    try{
+      const env=await request(path,body);
+      if(!env || typeof env!=='object' || !env.snapshot || typeof env.snapshot!=='object')throw new Error(t('failed'));
+      state.audit=env;state.auditError='';ok=true;
+      text('auditFeedback',typeof done==='function' ? done(env) : done || '');
+    }catch(e){
+      if(state.audit)text('auditFeedback',e.message);else state.auditError=e.message;
+    }finally{state.auditBusy=false;renderAudit();}
+    if(ok && focus)$('auditStepTitle').focus({preventScroll:true});
+    return ok;
+  }
+  const loadAudit = manual => auditCall('api/audit',undefined,manual?t('refreshed'):'');
+  async function decideAudit(ev) {
+    ev.preventDefault();
+    const review=state.audit?.review;
+    if(!review || !state.audit.can_review)return;
+    const choice=document.querySelector('input[name="auditDecision"]:checked')?.value;
+    if(!['keep','revise','hold'].includes(choice)){text('auditFeedback',t('audit.needChoice'));$('auditRevise').focus();return;}
+    // The server requires a trimmed reason of at most 800 characters on every decision.
+    const reason=$('auditReason').value.trim();
+    if(!reason){text('auditFeedback',t('audit.needReason'));$('auditReason').focus();return;}
+    if(reason.length>800){text('auditFeedback',t('audit.reasonTooLong'));$('auditReason').focus();return;}
+    await auditCall('api/audit/decision',{id:review.id,decision:choice,reason},t('saved'),true);
+  }
+  async function loadAuditReply() {
+    const review=state.audit?.review;
+    if(!review || review.status!=='applied' || state.auditBusy || !rolePermits('audit'))return;
+    state.auditBusy=true;text('auditFeedback',t('working'));renderAudit();
+    let refusal='';
+    try{
+      const out=await request('api/audit/reply',{id:review.id});
+      if(typeof out?.text!=='string' || !out.text.trim())throw new Error(t('changed'));
+      state.auditReply={id:review.id,text:out.text};text('auditFeedback','');
+    }catch(e){state.auditReply=null;refusal=e.message;}
+    finally{state.auditBusy=false;renderAudit();}
+    // A refused draft means the record moved on: reload what the server holds now and keep the refusal on screen.
+    if(refusal)await auditCall('api/audit',undefined,refusal);
+    else $('auditReply').focus({preventScroll:true});
+  }
+  async function copyAuditReply() {
+    const field=$('auditReply'), value=field.value;
+    if(!value)return;
+    try{await navigator.clipboard.writeText(value);text('auditFeedback',t('copied'));}
+    catch{field.focus();field.select();let ok=false;try{ok=document.execCommand('copy');}catch{}text('auditFeedback',t(ok?'copied':'copyManual'));}
+  }
   function renderLive(){
     const live=state.live;
     const count=live?.sample_count;
@@ -844,14 +1012,22 @@
   }
   function languageChanged() {
     ui=$('uiLang').value;try{localStorage.setItem('darkops-ui',ui);}catch{}
-    text('copyStatus','');text('reviewFeedback','');text('drawerFeedback','');text('notice','');
-    renderChrome();renderResult();renderQueue();renderCase();renderDrawer();renderEvaluation();renderDiff();
+    text('copyStatus','');text('reviewFeedback','');text('drawerFeedback','');text('notice','');text('auditFeedback','');
+    renderChrome();renderResult();renderQueue();renderCase();renderDrawer();renderEvaluation();renderDiff();renderAudit();
     renderSources($('docs'),state.docs,'noResults');text('searchStatus',t('showing',state.docs.length));
   }
   function bind() {
     $('contextOptions').open=window.matchMedia('(min-width: 64rem)').matches;
     $('uiLang').addEventListener('change',languageChanged);
-    for(const [key,nav] of [['cs','navCs'],['ops','navOps'],['eng','navEng']])$(nav).addEventListener('click',()=>{showPane(key,true);if(key==='ops')loadQueue();if(key==='eng')loadEval(false);});
+    for(const [key,nav] of panes)$(nav).addEventListener('click',()=>{showPane(key,true);if(key==='audit')loadAudit();if(key==='ops')loadQueue();if(key==='eng')loadEval(false);});
+    $('auditRefresh').addEventListener('click',()=>loadAudit(true));
+    $('auditScan').addEventListener('click',()=>auditCall('api/audit/scan',{},env=>t(env.review?'audit.scanMade':'audit.scanNone'),true));
+    $('auditForm').addEventListener('submit',decideAudit);
+    $('auditApply').addEventListener('click',()=>{
+      const review=state.audit?.review;
+      if(review && state.audit.can_review)auditCall('api/audit/apply',{id:review.id},t('audit.appliedOk'),true);
+    });
+    $('auditReplyLoad').addEventListener('click',loadAuditReply);$('auditReplyCopy').addEventListener('click',copyAuditReply);
     $('preset').addEventListener('change',()=>{
       const preset=list(state.load?.scenarios).find(s=>String(s.id)===$('preset').value);
       if(!preset)return;
@@ -904,12 +1080,14 @@
       try {const d=await request('api/load');if(!d.role||!d.capabilities)throw new Error();state.online=true;state.load=d;state.live=d.live || null;}
       catch{state.online=false;state.demo=false;}
     }
-    state.pane=state.load?.role==='ops'?'ops':state.load?.role==='hq'?'eng':'cs';
-    bind();renderChrome();renderResult();renderCase();
     // Practice deep links run only in the browser demo for a user who may analyse. A live server or an
     // observer view ignores ?case=, and arriving through one never approves, copies or sends anything.
     const entryName=state.demo && !observer() && can('analyze') ? new URL(location.href).searchParams.get('case') : null;
     const entry=practiceEntries.get(entryName);
+    // The audit desk opens first. A practice deep link or a shared watch view keeps its earlier entry pane.
+    state.pane=state.online && !observer() && !entry ? 'audit' : state.load?.role==='ops'?'ops':state.load?.role==='hq'?'eng':'cs';
+    bind();renderChrome();renderResult();renderCase();renderAudit();
+    if(state.pane==='audit')loadAudit();
     if(entry){
       $('preset').value=entry.preset;
       if($('preset').value){

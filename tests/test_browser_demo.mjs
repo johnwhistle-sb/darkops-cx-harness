@@ -278,3 +278,26 @@ test('public demo exports only public metadata, reviewed snippets and synthetic 
   normal.has_verified_evidence=false;
   assert.equal((await call('api/evals/run',{})).golden.failed,1);
 });
+
+test('snapshot audit provides one review and the scoped local reply stays locked until the approved change is applied', async () => {
+  const {call}=openDemo();
+  const before=await call('api/audit');
+  assert.equal(before.review,null);
+  assert.equal(before.practice,true);
+  const opened=await call('api/audit/scan',{});
+  assert.equal(opened.snapshot.state,'candidate');
+  assert.deepEqual(opened.snapshot.sources.map(row=>row.has_recommendation),[false,true,true]);
+  assert.equal(opened.snapshot.control_match,true);
+  const request={id:opened.review.id};
+  assert.deepEqual((await call('api/audit/scan',{})).review,opened.review);
+  await assert.rejects(call('api/audit/reply',request),/409/);
+  await assert.rejects(call('api/audit/apply',request),/409/);
+  await assert.rejects(call('api/audit/decision',{...request,decision:'revise',reason:''}),/422/);
+  const approved=await call('api/audit/decision',{...request,decision:'revise',reason:'Link the Japanese guide.'});
+  assert.equal(approved.review.status,'revise');
+  await assert.rejects(call('api/audit/reply',request),/409/);
+  const applied=await call('api/audit/apply',request);
+  assert.deepEqual(applied.review.history.map(row=>row.action),['opened','revise','applied']);
+  assert.deepEqual((await call('api/audit/apply',request)).review,applied.review);
+  assert.match((await call('api/audit/reply',request)).text,/5080628022681/);
+});

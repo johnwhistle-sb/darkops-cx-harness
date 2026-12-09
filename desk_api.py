@@ -21,6 +21,7 @@ from cx_policy import reply_tones
 from functools import lru_cache
 from benchmark_stress import stress_report
 from localization import edge2
+from audit_scanner import compare_livly
 from evidence_handoff import compare_scope, demo_check, evidence_request
 from review_display import case_label, catalogue_stats, SENIOR_BPO_TEXT
 from risk_references import retrieve as related_guidance
@@ -116,6 +117,91 @@ def register(app, domain):
     @app.get("/fallback_index.js")
     def fallback():
         return send_from_directory(domain.BASE_DIR, "fallback_index.js")
+
+    def audit_snapshot(db):
+        excluded = {row["doc_id"] for row in db.execute("SELECT doc_id FROM stale_overrides WHERE is_stale=1")}
+        with closing(domain.get_knowledge_conn()) as knowledge:
+            return compare_livly(knowledge, excluded)
+
+    def audit_review(db, review_id):
+        row = db.execute(
+            "SELECT review_id, status, reason, actor, history FROM audit_reviews WHERE review_id=?", (review_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return dict(id=row["review_id"], status=row["status"], reason=row["reason"],
+                    actor=row["actor"], history=json.loads(row["history"]))
+
+    def audit_envelope(db, snapshot):
+        return dict(snapshot=snapshot, review=audit_review(db, snapshot["id"]),
+                    can_review=role() in {"ops", "hq"}, practice=False)
+
+    def audit_event(action, actor):
+        return dict(action=action, actor=actor, at=now())
+
+    @app.get("/api/audit")
+    def audit_state():
+        with closing(state_db()) as db:
+            return jsonify(audit_envelope(db, audit_snapshot(db)))
+
+    @app.post("/api/audit/scan")
+    def scan_audit():
+        with closing(state_db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshot = audit_snapshot(db)
+            if snapshot["state"] == "candidate":
+                actor = role()
+                db.execute(
+                    "INSERT OR IGNORE INTO audit_reviews VALUES(?, 'pending', '', ?, ?)",
+                    (snapshot["id"], actor, packed([audit_event("opened", actor)])),
+                )
+            return jsonify(audit_envelope(db, snapshot))
+
+    @app.post("/api/audit/<action>")
+    def act_on_audit(action):
+        if action not in {"decision", "apply", "reply"}:
+            abort(404)
+        if action != "reply":
+            guard("ops", "hq")
+        data = payload()
+        review_id = string(data, "id", 32, True)
+        with closing(state_db()) as db, db:
+            db.execute("BEGIN" if action == "reply" else "BEGIN IMMEDIATE")
+            snapshot = audit_snapshot(db)
+            if snapshot["state"] != "candidate" or snapshot["id"] != review_id:
+                abort(409, description="audit_snapshot_changed")
+            review = audit_review(db, review_id)
+            if review is None:
+                abort(409, description="audit_not_started")
+            status = review["status"]
+            if action == "reply":
+                if status != "applied":
+                    abort(409, description="audit_reply_locked")
+                return jsonify(text=snapshot["candidate_text"] + "\n" + snapshot["reference"]["url"])
+
+            if action == "decision":
+                target = string(data, "decision", 12, True)
+                if target not in {"keep", "revise", "hold"}:
+                    abort(400, description="invalid_audit_decision")
+                reason = string(data, "reason", 800)
+                if not reason:
+                    abort(422, description="audit_reason_required")
+                if status == target and review["reason"] == reason:
+                    return jsonify(audit_envelope(db, snapshot))
+                if status not in {"pending", "hold"}:
+                    abort(409, description="audit_already_decided")
+            else:
+                if status == "applied":
+                    return jsonify(audit_envelope(db, snapshot))
+                if status != "revise":
+                    abort(409, description="audit_revision_not_approved")
+                target, reason = "applied", review["reason"]
+
+            actor = app.config["DESK_OWNER"] or role()
+            history = review["history"] + [audit_event(target, actor)]
+            db.execute("UPDATE audit_reviews SET status=?, reason=?, actor=?, history=? WHERE review_id=?",
+                       (target, reason, actor, packed(history), review_id))
+            return jsonify(audit_envelope(db, snapshot))
 
     @app.get("/api/localization/edge2")
     def localization_comparison():

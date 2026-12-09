@@ -4,6 +4,14 @@
 
 [IP 범위 대조 시연](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=rights) · [현재 배포 버전·커밋](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/release.json) · [GitHub 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases) · [현장 검증 기준](docs/field-pilot.md)
 
+### Shadow Auditor · Livly 다국어 안내 검토
+
+보관된 [Livly 금지사항](https://livly.zendesk.com/hc/en-us/articles/900005457946-On-prohibited-actions) 한 문서의 일본어·영어·번체판에서 선물 사기 안내의 교환 기능 권고를 대조한다. 별도의 일본어 교환 기능 FAQ와 세 언어판 공통 조항을 확인할 수 있을 때만 검토 건을 연다. 같은 보관본을 다시 비교하면 기존 검토 번호를 표시한다.
+
+검토자가 근거를 보고 유지·수정·보류와 사유를 남긴다. 수정 결정 후 반영을 승인하면 해당 검토 번호에서만 공식 FAQ가 붙은 일본어 안내를 복사할 수 있다. Windows에서는 담당자·본사 세션이 결정하고, 공개 시연은 브라우저 연습 상태를 사용한다. 반영 결과는 도구 안에서 확인할 수 있다.
+
+현재 비교 범위는 이 한 문서의 조항이다. 자료 전체의 실시간 검사와 외부 Zendesk 게시, Gemini 호출은 후속 작업이다.
+
 ### 고위험 문의의 공식 참고문서
 
 보류한 문의에도 조사에 쓸 수 있는 공식 안내가 있다. Windows 서버는 문의의 서비스·언어·논점에 따라 FTS5 후보를 찾고, 테넌트·문서 ID·원문 URL·문장 해시와 현재 격리를 확인해 검토용 발췌를 표시한다. 공개 체험판은 같은 절차로 미리 검증한 발췌를 재생한다. 한국어 보호자 구매 절차, 영어 해피백 옵션, 일본어 하피·키라라 이관 안내는 각각 확인할 수 있다. 실제 거래 환불, 특정 배너 확률, 개별 계정 복구는 담당자가 추가 근거를 확보해야 한다.

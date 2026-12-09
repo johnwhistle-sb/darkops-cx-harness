@@ -19,7 +19,11 @@
 <header class="masthead">
   <div class="titlebar">
     <div class="brand">
-      <h1 id="title" data-i18n="app.title">ENSAPIA Dark-Ops CX 컴플라이언스 데스크</h1>
+      <span class="folio" aria-hidden="true"></span>
+      <div class="brand-text">
+        <p class="brand-product">Shadow Auditor</p>
+        <h1 id="title" data-i18n="app.title">ENSAPIA Dark-Ops CX 컴플라이언스 데스크</h1>
+      </div>
     </div>
     <div class="session">
       <p class="session-item">
@@ -67,7 +71,8 @@
   <p id="notice" class="notice" role="status" aria-live="polite"></p>
 </header>
 
-<nav class="worknav" aria-label="업무 영역" data-i18n-aria="nav.label">
+<nav class="worknav" aria-label="업무 영역" data-i18n-aria="nav.label" hidden>
+  <button id="navAudit" type="button" aria-controls="auditPanel" data-i18n="nav.audit">문서 감사</button>
   <button id="navCs" type="button" aria-controls="csPanel" aria-current="page" data-i18n="nav.cs">CS 접수</button>
   <button id="navOps" type="button" aria-controls="opsPanel" data-i18n="nav.ops">운영 검토</button>
   <button id="navEng" type="button" aria-controls="engPanel" data-i18n="nav.eng">본부 점검</button>
@@ -75,7 +80,117 @@
 
 <main id="main" tabindex="-1">
 
-  <section id="csPanel" class="panel" aria-labelledby="csTitle">
+  <section id="auditPanel" class="panel" aria-labelledby="auditTitle" hidden>
+    <header class="panel-head">
+      <h2 id="auditTitle" tabindex="-1" data-i18n="audit.title">보관본 문서 감사</h2>
+      <button id="auditRefresh" type="button" class="subtle" aria-controls="auditBody" data-i18n="audit.refresh">상태 새로 고침</button>
+    </header>
+    <p class="audit-ident">
+      <strong id="auditState" class="status" data-tone="neutral" role="status">—</strong>
+      <span class="case-ref">
+        <span class="muted" data-i18n="audit.id">감사 ID</span>
+        <span id="auditId" class="mono-id">—</span>
+      </span>
+      <span id="auditRole" class="tag" hidden></span>
+    </p>
+    <p id="auditNote" class="audit-note" hidden></p>
+
+    <div id="auditBody" hidden>
+      <ol id="auditSteps" class="audit-steps" aria-label="처리 단계" data-i18n-aria="audit.steps">
+        <li data-step="scan" data-i18n="audit.step.scan">감사</li>
+        <li data-step="review" data-i18n="audit.step.review">검토</li>
+        <li data-step="apply" data-i18n="audit.step.apply">적용</li>
+        <li data-step="reply" data-i18n="audit.step.reply">답변</li>
+      </ol>
+      <div class="audit-grid">
+
+        <div class="audit-evidence">
+          <section aria-labelledby="auditSourcesTitle">
+            <div class="block-head">
+              <h3 id="auditSourcesTitle" data-i18n="audit.sources">언어본 원문</h3>
+              <span id="auditSnapState" class="tag"></span>
+            </div>
+            <p id="auditControl" class="signal" hidden></p>
+            <p id="auditScope" class="row-meta"></p>
+            <div id="auditSources" class="audit-sources" role="group" aria-labelledby="auditSourcesTitle"></div>
+          </section>
+          <div class="audit-pair">
+            <section aria-labelledby="auditReferenceTitle">
+              <h3 id="auditReferenceTitle" data-i18n="audit.reference">검증된 JA 별도 안내</h3>
+              <div id="auditReference"></div>
+            </section>
+            <section id="auditCandidateBlock" aria-labelledby="auditCandidateTitle" hidden>
+              <h3 id="auditCandidateTitle"></h3>
+              <blockquote id="auditCandidate" class="audit-change" lang="ja"></blockquote>
+              <p id="auditCandidateNote" class="hint" hidden data-i18n="audit.appliedNote">이 데스크의 로컬 미리보기입니다. 공개 Zendesk 문서는 수정되지 않았습니다.</p>
+            </section>
+          </div>
+        </div>
+
+        <section id="auditAction" class="audit-action" aria-labelledby="auditStepTitle">
+          <h3 id="auditStepTitle" tabindex="-1"></h3>
+          <p id="auditLine" hidden></p>
+          <dl id="auditFacts" class="facts" hidden>
+            <div>
+              <dt data-i18n="audit.fact.reason">사유</dt>
+              <dd id="auditReasonText"></dd>
+            </div>
+            <div>
+              <dt data-i18n="audit.fact.actor">기록자</dt>
+              <dd id="auditActor"></dd>
+            </div>
+          </dl>
+          <button id="auditScan" type="button" class="primary" data-i18n="audit.scan">보관본 감사 실행</button>
+          <form id="auditForm" class="stack" aria-labelledby="auditQuestion" hidden>
+            <p id="auditQuestion" class="audit-question" data-i18n="audit.question">일본어 금지사항에 교환 안내 링크를 추가할지 확인</p>
+            <fieldset class="audit-choices">
+              <legend class="visually-hidden" data-i18n="audit.decision">결정</legend>
+              <label class="check" for="auditRevise">
+                <input id="auditRevise" name="auditDecision" type="radio" value="revise">
+                <span data-i18n="audit.choice.revise">수정 — 교환 안내 링크 추가</span>
+              </label>
+              <label class="check" for="auditKeep">
+                <input id="auditKeep" name="auditDecision" type="radio" value="keep">
+                <span data-i18n="audit.choice.keep">유지 — JA 문서 그대로</span>
+              </label>
+              <label class="check" for="auditHold">
+                <input id="auditHold" name="auditDecision" type="radio" value="hold">
+                <span data-i18n="audit.choice.hold">보류 — 결정을 미루고 대기</span>
+              </label>
+            </fieldset>
+            <div class="field">
+              <label for="auditReason" data-i18n="audit.reason">사유 (필수 · 800자 이내)</label>
+              <textarea id="auditReason" name="auditReason" rows="2" maxlength="800" aria-required="true"></textarea>
+            </div>
+            <button id="auditDecide" type="submit" class="primary" data-i18n="audit.decide">결정 기록</button>
+          </form>
+          <div id="auditApplyBlock" class="stack" hidden>
+            <button id="auditApply" type="button" class="primary" aria-describedby="auditApplyNote" data-i18n="audit.apply">내부 승인 안내로 적용 (로컬 미리보기)</button>
+            <p id="auditApplyNote" class="hint" data-i18n="audit.applyNote">공개 Zendesk 문서는 수정하지 않습니다.</p>
+          </div>
+          <div id="auditReplyBlock" class="stack" hidden>
+            <button id="auditReplyLoad" type="button" class="primary" data-i18n="audit.replyLoad">범위 한정 JA 답변 초안 열기</button>
+            <div id="auditReplyBox" class="field" hidden>
+              <label for="auditReply" data-i18n="audit.replyLabel">범위 한정 JA 답변 초안</label>
+              <textarea id="auditReply" name="auditReply" rows="7" readonly lang="ja" aria-describedby="auditReplyNote"></textarea>
+              <button id="auditReplyCopy" type="button" class="primary" data-i18n="audit.replyCopy">초안 복사</button>
+            </div>
+            <a id="auditFaqLink" class="doc-link" target="_blank" rel="noopener noreferrer" hidden data-i18n="audit.faqLink">공식 JA 교환 안내 열기</a>
+            <p id="auditReplyNote" class="hint" data-i18n="audit.replyNote">이 문서 건에만 쓰는 초안입니다. 다른 고객 사례의 복사 잠금은 바뀌지 않습니다.</p>
+          </div>
+          <p id="auditLock" class="hint" hidden></p>
+          <p id="auditFeedback" class="feedback" role="status" aria-live="polite"></p>
+          <details id="auditHistoryBlock" class="audit-history" hidden>
+            <summary data-i18n="audit.history">검토 이력</summary>
+            <ol id="auditHistory"></ol>
+          </details>
+        </section>
+
+      </div>
+    </div>
+  </section>
+
+  <section id="csPanel" class="panel" aria-labelledby="csTitle" hidden>
     <header class="panel-head">
       <h2 id="csTitle" data-i18n="cs.title">CS 접수 · 판정</h2>
     </header>
