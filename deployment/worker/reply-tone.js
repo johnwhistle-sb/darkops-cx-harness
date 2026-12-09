@@ -86,7 +86,7 @@ export async function auditReplyTone(request, env, voices, now = new Date(), out
   try {
     response = await outbound(
       'https://generativelanguage.googleapis.com/v1beta/models/' + TONE_MODEL + ':generateContent',
-      {method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+      {method:'POST',redirect:'manual',signal:AbortSignal.timeout(12000),
        headers:{'Content-Type':'application/json','x-goog-api-key':key},
        body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],
                             generationConfig:{responseMimeType:'application/json',maxOutputTokens:256,

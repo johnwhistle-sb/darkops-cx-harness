@@ -95,6 +95,7 @@ test('the default fetch transport preserves the Worker global receiver', async (
   globalThis.fetch = function (url, options) {
     if (this !== globalThis) throw new TypeError('Illegal invocation: function called with incorrect this reference');
     assert.match(url,/generativelanguage\.googleapis\.com/);
+    assert.equal(options.redirect,'manual');
     assert.equal(options.headers['x-goog-api-key'],key);
     return provider(expected);
   };
