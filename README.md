@@ -1,5 +1,7 @@
 # ENSAPIA Dark-Ops CX 검증 하네스 · 최종 시연판
 
+작업자를 교체할 때는 [인수인계 절차와 검수서](docs/handover.md)에서 담당자별 목표와 증거 제출 방법을 확인한다.
+
 [IP 범위 대조 시연](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=rights) · [현재 배포 버전·커밋](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/release.json) · [GitHub 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases) · [현장 검증 기준](docs/field-pilot.md)
 
 ### 고위험 문의의 공식 참고문서
