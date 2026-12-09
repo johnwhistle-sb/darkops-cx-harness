@@ -18,7 +18,7 @@ Diff는 본문 변경과 메타데이터 변경을 구분합니다. 줄과 문�
 
 ### Gemini 로컬 연결 확인
 
-`.env.example`을 같은 폴더의 `.env.local`로 복사하고 `GEMINI_API_KEY` 값을 입력합니다. 프로세스 환경 변수는 파일보다 우선합니다.
+`model-settings.example`을 같은 폴더의 `.env.local`로 복사하고 `GEMINI_API_KEY` 값을 입력합니다. 프로세스 환경 변수는 파일보다 우선합니다.
 
 ~~~powershell
 python -B llm_client.py --config-only
