@@ -30,12 +30,20 @@ try {
     'assets/i18n.js','assets/demo-data.js','assets/demo.js'];
   const existingStamp = await call('/final/release.json');
   assert.equal((await call('/final/integrity.json')).status, existingStamp.status);
+  const tone = await call('/api/final-tone',{
+    method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{"voice":"cx"}'
+  });
+  assert.equal(tone.status,200);
+  assert.equal((await tone.json()).source,'local_fallback');
 
   // A stamped fixture exercises release builds even in development checkouts.
   const fixture = path.join(directory, 'fixture');
   const buildDir = path.join(fixture, 'deployment');
   await fs.mkdir(path.join(fixture, 'assets'), {recursive:true});
   await fs.mkdir(buildDir, {recursive:true});
+  await fs.mkdir(path.join(fixture,'data'), {recursive:true});
+  await fs.copyFile(new URL('../data/public_reply_tones.json',import.meta.url),
+                    path.join(fixture,'data','public_reply_tones.json'));
   await fs.copyFile(new URL('build.mjs',import.meta.url), path.join(buildDir,'build.mjs'));
   await fs.cp(new URL('worker/',import.meta.url), path.join(buildDir,'worker'), {recursive:true});
   for (const name of publicFiles) await fs.copyFile(new URL('../'+name,import.meta.url),path.join(fixture,name));

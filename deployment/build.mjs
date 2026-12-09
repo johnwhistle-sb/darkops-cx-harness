@@ -36,7 +36,11 @@ export async function build(file = path.join(here,'dist/server/index.js')) {
   }
   const modules = await Promise.all(['http.js','final-room.js','entry.js'].map(name =>
     fs.readFile(path.join(here,'worker',name),'utf8')));
-  const source = ['const ASSETS = ' + JSON.stringify(assets) + ';', ...modules].join('\n');
+  const tone = (await fs.readFile(path.join(here,'worker/reply-tone.js'),'utf8'))
+    .replace(/^export (?=async function auditReplyTone)/gm,'');
+  const voices = JSON.parse(await fs.readFile(path.join(project,'data/public_reply_tones.json'),'utf8'));
+  const source = ['const ASSETS = ' + JSON.stringify(assets) + ';',
+    'const AUDIT_TONES = ' + JSON.stringify(voices) + ';', tone, ...modules].join('\n');
   await fs.mkdir(path.dirname(file),{recursive:true});
   await fs.writeFile(file,source,'utf8');
   return file;

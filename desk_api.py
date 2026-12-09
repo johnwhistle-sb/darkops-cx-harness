@@ -13,6 +13,7 @@ import uuid
 import webbrowser
 from contextlib import closing
 from datetime import datetime, timezone
+from difflib import unified_diff
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -121,23 +122,75 @@ def register(app, domain):
     def audit_snapshot(db):
         excluded = {row["doc_id"] for row in db.execute("SELECT doc_id FROM stale_overrides WHERE is_stale=1")}
         with closing(domain.get_knowledge_conn()) as knowledge:
+            knowledge.execute("BEGIN")
             return compare_livly(knowledge, excluded)
 
-    def audit_review(db, review_id):
+    def audit_review(db, review_id, signature=None):
         row = db.execute(
             "SELECT review_id, status, reason, actor, history FROM audit_reviews WHERE review_id=?", (review_id,),
         ).fetchone()
+        if signature and (row is None or row["status"] in {"pending", "stale"}):
+            exception = db.execute("""SELECT r.review_id,r.status,r.reason,r.actor,r.history
+                                       FROM audit_policy_exceptions e JOIN audit_reviews r USING(review_id)
+                                       WHERE e.policy_signature=? AND r.status='exception'""", (signature,)).fetchone()
+            if exception is not None:
+                row = exception
         if row is None:
             return None
-        return dict(id=row["review_id"], status=row["status"], reason=row["reason"],
-                    actor=row["actor"], history=json.loads(row["history"]))
+        result = dict(id=review_id, status=row["status"], reason=row["reason"],
+                      actor=row["actor"], history=json.loads(row["history"]))
+        if row["status"] == "exception":
+            result["source_id"] = row["review_id"]
+        return result
 
     def audit_envelope(db, snapshot):
-        return dict(snapshot=snapshot, review=audit_review(db, snapshot["id"]),
+        events = db.execute("""SELECT mode,channel,target,actor,created_at AS at,review_id AS source_id,
+                              source_hash,reason,status FROM audit_delivery_events WHERE review_id=? ORDER BY seq""",
+                            (snapshot["id"],))
+        return dict(snapshot=snapshot, review=audit_review(db, snapshot["id"], snapshot["policy_signature"]),
+                    delivery_events=[dict(row, sent=False) for row in events],
                     can_review=role() in {"ops", "hq"}, practice=False)
 
     def audit_event(action, actor):
         return dict(action=action, actor=actor, at=now())
+
+    def audit_evidence_versions(snapshot):
+        parts = {row["lang"]: "\n".join((row["url"], row["quote"])) for row in snapshot["sources"]}
+        if snapshot["reference"]:
+            reference = snapshot["reference"]
+            parts["related_faq"] = "\n".join((reference["url"], reference["scope_quote"]))
+        parts["candidate_reply"] = snapshot["candidate_text"]
+        return parts
+
+    def audit_stale_result(db, review_id, snapshot):
+        review = audit_review(db, review_id)
+        if review is None:
+            abort(409, description="audit_snapshot_changed")
+        saved = db.execute("SELECT evidence FROM audit_review_snapshots WHERE review_id=?", (review_id,)).fetchone()
+        changes = []
+        if saved is not None:
+            before, current = json.loads(saved["evidence"]), audit_evidence_versions(snapshot)
+            for scope in sorted(before.keys() | current.keys()):
+                old_text, new_text = before.get(scope, ""), current.get(scope, "")
+                if old_text != new_text:
+                    patch = unified_diff(old_text.splitlines(), new_text.splitlines(),
+                                         fromfile="before", tofile="current", lineterm="", n=1)
+                    changes.append(dict(scope=scope, unified_diff="\n".join(patch)))
+
+        previous_status = review["status"]
+        if previous_status == "stale":
+            previous_status = review["history"][-1].get("from_status", "stale")
+        elif previous_status not in {"applied", "exception"}:
+            actor = app.config["DESK_OWNER"] or role()
+            event = audit_event("stale", actor)
+            event["from_status"] = previous_status
+            db.execute("UPDATE audit_reviews SET status='stale', history=? WHERE review_id=?",
+                       (packed(review["history"] + [event]), review_id))
+        return jsonify(error="audit_snapshot_changed", reverify=dict(
+            status="stale", current_id=snapshot["id"], current_state=snapshot["state"],
+            previous=dict(id=review_id, status=previous_status, reason=review["reason"]),
+            before_available=saved is not None, changes=changes,
+        )), 409
 
     @app.get("/api/audit")
     def audit_state():
@@ -149,13 +202,47 @@ def register(app, domain):
         with closing(state_db()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             snapshot = audit_snapshot(db)
-            if snapshot["state"] == "candidate":
+            review = audit_review(db, snapshot["id"], snapshot["policy_signature"])
+            inherited = review and review.get("source_id", snapshot["id"]) != snapshot["id"]
+            if snapshot["state"] == "candidate" and not inherited:
                 actor = role()
                 db.execute(
                     "INSERT OR IGNORE INTO audit_reviews VALUES(?, 'pending', '', ?, ?)",
                     (snapshot["id"], actor, packed([audit_event("opened", actor)])),
                 )
+                db.execute("INSERT OR IGNORE INTO audit_review_snapshots(review_id,evidence) VALUES(?,?)",
+                           (snapshot["id"], packed(audit_evidence_versions(snapshot))))
             return jsonify(audit_envelope(db, snapshot))
+
+    @app.post("/api/audit/dispatch")
+    def dispatch_audit():
+        guard("ops", "hq")
+        data = payload()
+        review_id = string(data, "id", 32, True)
+        mode = string(data, "mode", 12, True)
+        channel = string(data, "channel", 12, True)
+        if mode not in {"dry_run", "live"}:
+            abort(400, description="invalid_audit_mode")
+        if channel not in {"slack", "github"}:
+            abort(400, description="invalid_audit_channel")
+        with closing(state_db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshot = audit_snapshot(db)
+            if snapshot["state"] != "candidate" or snapshot["id"] != review_id:
+                return audit_stale_result(db, review_id, snapshot)
+            review = audit_review(db, review_id)
+            if review is None or review["status"] != "applied":
+                abort(409, description="audit_dispatch_not_applied")
+            actor = app.config["DESK_OWNER"] or role()
+            status = "dry_run_recorded" if mode == "dry_run" else "unavailable"
+            db.execute("""INSERT INTO audit_delivery_events
+                          (review_id,source_hash,actor,created_at,reason,mode,channel,target,status)
+                          VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(review_id,mode,channel,actor) DO NOTHING""",
+                       (review_id, snapshot["source_hash"], actor, now(), review["reason"], mode, channel, channel, status))
+            envelope = audit_envelope(db, snapshot)
+            event = next(row for row in envelope["delivery_events"]
+                         if (row["mode"], row["channel"], row["actor"]) == (mode, channel, actor))
+            return jsonify(**envelope, delivery_event=event)
 
     @app.post("/api/audit/<action>")
     def act_on_audit(action):
@@ -169,8 +256,10 @@ def register(app, domain):
             db.execute("BEGIN" if action == "reply" else "BEGIN IMMEDIATE")
             snapshot = audit_snapshot(db)
             if snapshot["state"] != "candidate" or snapshot["id"] != review_id:
-                abort(409, description="audit_snapshot_changed")
-            review = audit_review(db, review_id)
+                if action == "reply":
+                    abort(409, description="audit_snapshot_changed")
+                return audit_stale_result(db, review_id, snapshot)
+            review = audit_review(db, review_id, snapshot["policy_signature"])
             if review is None:
                 abort(409, description="audit_not_started")
             status = review["status"]
@@ -181,7 +270,7 @@ def register(app, domain):
 
             if action == "decision":
                 target = string(data, "decision", 12, True)
-                if target not in {"keep", "revise", "hold"}:
+                if target not in {"keep", "revise", "hold", "exception"}:
                     abort(400, description="invalid_audit_decision")
                 reason = string(data, "reason", 800)
                 if not reason:
@@ -201,6 +290,10 @@ def register(app, domain):
             history = review["history"] + [audit_event(target, actor)]
             db.execute("UPDATE audit_reviews SET status=?, reason=?, actor=?, history=? WHERE review_id=?",
                        (target, reason, actor, packed(history), review_id))
+            if target == "exception":
+                db.execute("""INSERT INTO audit_policy_exceptions(policy_signature,review_id) VALUES(?,?)
+                              ON CONFLICT(policy_signature) DO UPDATE SET review_id=excluded.review_id""",
+                           (snapshot["policy_signature"], review_id))
             return jsonify(audit_envelope(db, snapshot))
 
     @app.get("/api/localization/edge2")

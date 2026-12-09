@@ -40,41 +40,73 @@ def evidence(row, quote):
     return {**{key: row[key] for key in ("lang", "title", "url", "updated_at")}, "quote": quote}
 
 
-def containing_line(body, anchor):
-    return next((line.strip() for line in body.splitlines() if anchor in line), "")
+def policy_text(body, lang):
+    return (" " if lang == "EN" else "").join(body.split())
+
+
+def policy_clause(body, start, end):
+    start = max(body.rfind(mark, 0, start) for mark in "。！？.!?") + 1
+    stop = re.search(r"[。！？.!?]", body[end:])
+    end = end + stop.end() if stop else len(body)
+    return body[start:end].strip()
+
+
+def original_excerpt(body, normalized, lang):
+    words = normalized.split() if lang == "EN" else normalized
+    separator = r"\s+" if lang == "EN" else r"\s*"
+    match = re.search(separator.join(map(re.escape, words)), body)
+    return match.group(0) if match else ""
 
 
 def compare_livly(db, excluded=()):
     """Report a review candidate only when all three comparable clauses can be read."""
     sources, fingerprints, controls = [], [], []
+    policy = ["livly-gift-guidance-v1", SERVICE, TENANT, ARTICLE_ID, GUIDE_ID]
     for lang, (_, pattern, anchor, control) in LOCALES.items():
         row = public_article(db, ARTICLE_ID, lang, excluded)
         if row is None:
             continue
-        paragraph = containing_line(row["body"], anchor)
-        if not paragraph:
+        body = policy_text(row["body"], lang)
+        anchor, control = policy_text(anchor, lang), policy_text(control, lang)
+        position = body.find(anchor)
+        if position < 0:
             continue
-        # The anchor scopes the check to the established advice on the gift feature.
-        position = row["body"].index(paragraph)
-        nearby = row["body"][max(0, position - 210):position + len(paragraph) + 210]
-        recommendation = re.search(pattern, nearby, re.IGNORECASE)
-        quote = recommendation.group(0) if recommendation else paragraph
-        sources.append({**evidence(row, quote), "has_recommendation": bool(recommendation)})
-        controls.append(control in row["body"])
+        gift = policy_clause(body, position, position + len(anchor))
+        # Match the recommendation in the section that governs gift use.
+        start = body.rfind("◆", 0, position) + 1
+        end = body.find("◆", position)
+        recommendation = re.search(pattern, body[start:end if end >= 0 else len(body)], re.IGNORECASE)
+        advice = (policy_clause(body, start + recommendation.start(), start + recommendation.end())
+                  if recommendation else "")
+        control_position = body.find(control)
+        transfer = policy_clause(body, control_position, control_position + len(control)) if control_position >= 0 else ""
+        sources.append({**evidence(row, original_excerpt(row["body"], advice or gift, lang)),
+                        "has_recommendation": bool(recommendation)})
+        controls.append(bool(transfer))
+        policy.extend((lang, gift, advice, transfer))
         fingerprints.extend((row["lang"], row["url"], row["body"]))
 
     guide = public_article(db, GUIDE_ID, "JA", excluded)
-    guide_quote = containing_line(guide["body"], "交換可能条件") if guide else ""
-    reference = evidence(guide, guide_quote) if guide_quote else None
+    reference = None
+    if guide:
+        guide_body = policy_text(guide["body"], "JA")
+        sections = re.findall(r"交換(?:可能条件|個数制限)[^■]*", guide_body)
+        heading = re.search(r"■?交換可能条件", guide_body)
+        if heading:
+            reference = evidence(guide, original_excerpt(guide["body"], heading.group(0), "JA"))
+            reference["scope_quote"] = "\n".join(original_excerpt(guide["body"], part, "JA") for part in sections)
+            policy.extend(sections)
+            fingerprints.extend((guide["url"], guide["body"]))
     control_match = len(controls) == len(LOCALES) and all(controls)
     ready = len(sources) == len(LOCALES) and reference is not None and control_match
     recommendations = [row["has_recommendation"] for row in sources]
     candidate = ready and recommendations == [False, True, True]
     aligned = ready and len(set(recommendations)) == 1
     state = "candidate" if candidate else "aligned" if aligned else "unavailable"
-    if reference:
-        fingerprints.extend((guide["url"], guide["body"]))
-    review_id = sha256("\0".join(fingerprints).encode("utf-8")).hexdigest()[:16]
-    return dict(id=review_id, state=state, article_id=ARTICLE_ID, service=SERVICE,
+    source_hash = sha256("\0".join(fingerprints).encode("utf-8")).hexdigest()
+    policy_signature = sha256("\0".join([*policy, JA_DRAFT]).encode("utf-8")).hexdigest() if candidate else None
+    return dict(id=source_hash[:16], source_hash=source_hash, policy_signature=policy_signature,
+                state=state, article_id=ARTICLE_ID, service=SERVICE,
                 sources=sources, reference=reference, control_match=control_match,
+                severity="P1" if candidate else None,
                 candidate_text=JA_DRAFT if candidate else "")

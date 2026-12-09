@@ -1306,3 +1306,74 @@ input[type='radio'] { flex: none; width: 20px; height: 20px; margin: 3px 0 0; ac
   .audit-grid { grid-template-columns: minmax(0, 1fr) 22rem; gap: 24px; align-items: start; }
   .audit-action { position: sticky; top: 12px; }
 }
+
+/* Stale-source re-verify dialog: read-only facts and plain diffs in the drawer frame, the one reload action pinned below. */
+.reverify { width: min(40rem, 100vw); }
+.reverify .audit-note { margin-bottom: 12px; }
+.reverify .facts dd { min-width: 0; }
+#reverifyReason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reverify .block > p { margin-bottom: 8px; }
+.reverify-changes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.reverify-change { min-width: 0; }
+.reverify-change h4 { margin-bottom: 4px; font-size: .9375rem; }
+.reverify-diff { padding: 8px 10px; background: var(--field); border: 1px solid var(--rule-soft); border-left: 4px solid var(--amber); font-family: var(--mono); font-size: .9375rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.reverify-foot { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 12px 12px; background: var(--surface); border-top: 1px solid var(--rule); }
+@media (min-width: 37.5rem) { .reverify-foot { padding: 12px 16px 16px; } }
+
+/* Recorded audit run: a collapsed saved-test record under the evidence. Steps keep their recorded order and number. */
+.audit-trace { min-width: 0; background: var(--field); border: 1px solid var(--rule-soft); border-left: 4px solid var(--rule); }
+.audit-trace > summary { min-height: var(--tap); padding: .6rem .75rem; font-weight: 700; cursor: pointer; }
+.audit-trace[open] > summary { border-bottom: 1px solid var(--rule-soft); }
+.audit-trace > summary .tag { margin-left: .4rem; }
+.audit-trace > summary .row-meta { display: inline; margin-left: .4rem; font-weight: 400; }
+.audit-trace-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: .75rem; }
+.audit-trace-body h4 { margin-bottom: 0; font-size: .9375rem; }
+.audit-trace-events { margin: 0; padding: 0 0 0 1.75rem; }
+.audit-trace-events li { min-width: 0; padding: .4rem 0 .4rem .25rem; border-top: 1px solid var(--rule-soft); }
+.audit-trace-events li::marker { color: var(--pine-deep); font-family: var(--mono); font-weight: 700; }
+.trace-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.trace-head code { font-family: var(--mono); font-size: .9375rem; }
+.trace-checks { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+
+/* Batch proof: screening counts and labelled-sample metrics sit in two separate frames and never share a figure. */
+.audit-proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 14px; min-width: 0; }
+.audit-proof-grid > section { min-width: 0; padding: 10px 12px; background: var(--field); border: 1px solid var(--rule-soft); border-top: 4px solid var(--rule); }
+.audit-proof-grid > .audit-proof-sample { border-top-color: var(--pine); }
+.audit-proof-grid .hint { margin-top: 6px; }
+.proof-figures { display: grid; grid-template-columns: minmax(0, 1fr); font-variant-numeric: tabular-nums; }
+.proof-figures > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: .25rem 0; border-top: 1px solid var(--rule-soft); }
+.proof-figures dt { color: var(--ink-2); font-size: .9375rem; font-weight: 600; }
+.proof-figures dd { flex: none; font-weight: 700; }
+.proof-table { width: 100%; margin-top: 4px; border-collapse: collapse; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.proof-table th, .proof-table td { padding: .35rem .3rem; border-top: 1px solid var(--rule-soft); text-align: start; vertical-align: top; }
+.proof-table thead th { border-top: 0; color: var(--ink-2); font-size: .85rem; font-weight: 600; }
+.proof-table tbody th { font-weight: 600; }
+.proof-table td { font-weight: 700; }
+
+/* Delivery test log and tone draft, inside the action column. A dry run wears a dashed outline, a live send a solid pine badge. */
+.audit-delivery, .audit-tone { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--rule-soft); }
+.audit-delivery > h4, .audit-tone > h4 { margin-bottom: 0; }
+.audit-delivery .actions > button { flex: 1 1 8rem; }
+.audit-deliveries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.audit-deliveries li { min-width: 0; padding: 8px 10px; background: var(--surface); border: 1px solid var(--rule-soft); }
+.delivery-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.delivery-mode { padding: 0 6px; background: var(--field); color: var(--ink); border: 1px dashed var(--rule); font-size: .875rem; font-weight: 700; line-height: 1.6; }
+.delivery-mode[data-mode='live'] { background: var(--pine); color: var(--pine-ink); border: 1px solid var(--pine-deep); }
+.delivery-status { color: var(--tone, var(--ink)); }
+.audit-kv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; font-size: .9375rem; }
+.audit-kv > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0 8px; min-width: 0; }
+.audit-kv dt { color: var(--ink-2); font-weight: 600; }
+.audit-kv dd { min-width: 0; white-space: pre-wrap; }
+.audit-voices { display: flex; flex-wrap: wrap; gap: 0 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.audit-voices legend { padding: 0; color: var(--ink-2); font-size: .9375rem; font-weight: 600; }
+.audit-voices .check { padding: 7px 0; }
+.audit-tone > button { width: 100%; }
+.audit-tone-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.audit-tone-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.audit-tone-source .tag[data-source='gemini_cache'] { border-style: dashed; }
+.audit-tone-source .tag[data-source='local_fallback'] { background: var(--amber-wash); border-color: var(--amber); }
+
+/* Live-send confirmation: the reverify drawer frame at a narrower measure. */
+.delivery-confirm { width: min(32rem, 100vw); }
+.delivery-confirm .audit-note { margin-bottom: 12px; }
+.delivery-confirm .facts dd { min-width: 0; }

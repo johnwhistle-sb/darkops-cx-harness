@@ -28,6 +28,17 @@ CREATE TABLE IF NOT EXISTS operator_actions (
 CREATE TABLE IF NOT EXISTS audit_reviews (
     review_id TEXT PRIMARY KEY, status TEXT NOT NULL, reason TEXT NOT NULL,
     actor TEXT NOT NULL, history TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_review_snapshots (
+    review_id TEXT PRIMARY KEY REFERENCES audit_reviews(review_id), evidence TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_policy_exceptions (
+    policy_signature TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES audit_reviews(review_id));
+CREATE TABLE IF NOT EXISTS audit_delivery_events (
+    seq INTEGER PRIMARY KEY, review_id TEXT NOT NULL REFERENCES audit_reviews(review_id),
+    source_hash TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL, reason TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK(mode IN ('dry_run','live')),
+    channel TEXT NOT NULL CHECK(channel IN ('slack','github')), target TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('dry_run_recorded','unavailable')),
+    UNIQUE(review_id,mode,channel,actor));
 CREATE TABLE IF NOT EXISTS golden_snapshot (
     slot INTEGER PRIMARY KEY CHECK(slot=1), created_at TEXT NOT NULL, results TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS replay_samples (

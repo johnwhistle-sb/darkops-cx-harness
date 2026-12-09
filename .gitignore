@@ -12,3 +12,4 @@ eval_loop*.db
 .darkops-build-*.db
 .catalog-*
 .DS_Store
+.env.local

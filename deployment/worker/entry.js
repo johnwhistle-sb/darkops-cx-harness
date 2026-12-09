@@ -3,6 +3,7 @@ export default {
     try {
       const url = new URL(request.url);
       const visitor = getVisitor(request);
+      if (url.pathname === '/api/final-tone') return await auditReplyTone(request,env,AUDIT_TONES);
       if (url.pathname.startsWith('/api/final-room/')) {
         return await finalRoomRoute(request, url, env, visitor);
       }

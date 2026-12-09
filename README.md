@@ -4,11 +4,55 @@
 
 [IP 범위 대조 시연](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=rights) · [현재 배포 버전·커밋](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/release.json) · [GitHub 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases) · [현장 검증 기준](docs/field-pilot.md)
 
+### 공개 FAQ 스냅샷과 변경 비교
+
+기본 명령은 동봉한 SQLite의 공개 FAQ를 읽기 전용으로 열고, 본문 SHA-256과 수집된 출처 정보를 담은 Markdown과 매니페스트를 `runtime/knowledge_snapshots/` 아래 새 폴더에 생성합니다. 여러 언어판이 함께 있는 문서 그룹은 서비스·테넌트·문서 ID가 같을 때만 집계합니다.
+
+~~~powershell
+python -B snapshot_mirror.py export baseline
+python -B snapshot_mirror.py export refreshed --db C:/path/to/refreshed-index.db
+python -B snapshot_mirror.py diff runtime/knowledge_snapshots/baseline runtime/knowledge_snapshots/refreshed --article-id 900005457946 --locale JA
+~~~
+
+Diff는 본문 변경과 메타데이터 변경을 구분합니다. 줄과 문자가 동일하고 문장 내부 공백만 바뀌면 P2로 기록하고 비교 큐에서 제외합니다. 본문이 추가·삭제·변경된 다국어 문서만 비교 큐에 들어갑니다. 상대 언어판이 빠진 경우에는 근거 부족으로 기록합니다. 결과는 로컬에 저장됩니다. 이 명령에는 Zendesk 조회와 모델 의미 비교가 포함되지 않습니다.
+
+### Gemini 로컬 연결 확인
+
+`.env.example`을 같은 폴더의 `.env.local`로 복사하고 `GEMINI_API_KEY` 값을 입력합니다. 프로세스 환경 변수는 파일보다 우선합니다.
+
+~~~powershell
+python -B llm_client.py --config-only
+python -B llm_client.py
+~~~
+
+`--config-only`는 네트워크 없이 키 입력 상태를 확인합니다. 연결 확인은 Gemini에 짧은 테스트용 JSON 요청을 보냅니다. 데모용 모델 요청의 범위는 공개 FAQ와 합성 입력입니다. 사내 파일럿 입력은 회사가 승인한 배포 환경과 계약·보존 조건에 맞춰 활성화합니다.
+
+### 공개 FAQ 도구 호출 검증
+
+Gemini 키를 설정한 환경에서 아래 명령을 실행하면 Livly 공식 안내의 보관본으로 읽기 전용 확인을 합니다. 실제 도구 호출과 조회 결과 개수, 인용과 관련 문서 대조 결과를 JSON으로 볼 수 있습니다. 도구는 격리된 연습 이력과 일본어 공개 FAQ 조회만 허용합니다. 인용과 관련 FAQ가 모두 맞아도 적용 여부는 담당자가 결정합니다.
+
+~~~powershell
+python -B public_audit_probe.py --output runtime/gemini-probe.json
+~~~
+
+### 화면의 말투 초안과 모의 전달
+
+승인된 JA 답변을 연 뒤 상담원·운영팀·공지 초안의 말투를 선택하면, 앞뒤 문구만 조합합니다. 승인된 사실과 원문 링크는 그대로 복사됩니다. 공개 사이트는 서버의 `DARKOPS_PUBLIC_GEMINI_KEY`로 허용된 일본어 표현을 선택합니다. 같은 날 선택한 화자의 결과를 저장해 재사용하며, 한도·연결·검증 때문에 쓸 응답이 없으면 로컬 문구와 사유를 표시합니다.
+
+승인을 적용한 건에서 Slack 또는 GitHub 모의 실행 기록을 만들 수 있습니다. 감사 기록에는 행위자, 시각, 원문 SHA-256, 이전 결정 사유와 대상·모드·결과를 남깁니다. 실제 발송 대상이 설정되기 전의 실발송 요청은 발송 불가 결과로 표시됩니다.
+
+119개 공개 FAQ 그룹의 일회성 결과는 배치 도구에서 재현할 수 있습니다. 초기 경고와 근거 필터 이후 경고를 따로 집계합니다. 오탐률은 독립 검토 라벨의 실제 음성 중 오탐 비율이며, 전체 경고에서 오탐이 차지하는 비율과 구분합니다.
+
+~~~powershell
+python -B audit_batch.py screen --output runtime/batch-audit-new.json
+python -B audit_batch.py score --screen runtime/batch-audit-new.json --labels runtime/batch-audit-reviewed-labels.json --output runtime/batch-audit-score.json
+~~~
+
 ### Shadow Auditor · Livly 다국어 안내 검토
 
 보관된 [Livly 금지사항](https://livly.zendesk.com/hc/en-us/articles/900005457946-On-prohibited-actions) 한 문서의 일본어·영어·번체판에서 선물 사기 안내의 교환 기능 권고를 대조한다. 별도의 일본어 교환 기능 FAQ와 세 언어판 공통 조항을 확인할 수 있을 때만 검토 건을 연다. 같은 보관본을 다시 비교하면 기존 검토 번호를 표시한다.
 
-검토자가 근거를 보고 유지·수정·보류와 사유를 남긴다. 수정 결정 후 반영을 승인하면 해당 검토 번호에서만 공식 FAQ가 붙은 일본어 안내를 복사할 수 있다. Windows에서는 담당자·본사 세션이 결정하고, 공개 시연은 브라우저 연습 상태를 사용한다. 반영 결과는 도구 안에서 확인할 수 있다.
+검토자가 근거를 보고 유지·수정·보류와 사유를 남긴다. 수정 결정 후 반영을 승인하면 해당 검토 번호에서만 공식 FAQ가 붙은 일본어 안내를 복사할 수 있다. Windows에서는 담당자·본사 세션이 결정하고, 공개 시연은 브라우저 연습 상태를 사용한다. 반영 결과는 도구 안에서 확인할 수 있다. 원문 버전이 바뀌면 서버는 이전 승인 사유와 변경된 근거의 재확인 데이터를 반환한다.
 
 현재 비교 범위는 이 한 문서의 조항이다. 자료 전체의 실시간 검사와 외부 Zendesk 게시, Gemini 호출은 후속 작업이다.
 

@@ -1,0 +1,28 @@
+{
+  "eligible": 119,
+  "completed": 119,
+  "unresolved": 0,
+  "before_alerts": 4,
+  "after_alerts": 0,
+  "reviewed": 9,
+  "sampled": 10,
+  "metrics": {
+    "before": {
+      "fpr": 0.0,
+      "flagged_false_rate": null,
+      "tp": 0,
+      "fp": 0,
+      "tn": 5,
+      "fn": 4
+    },
+    "after": {
+      "fpr": 0.0,
+      "flagged_false_rate": null,
+      "tp": 0,
+      "fp": 0,
+      "tn": 5,
+      "fn": 4
+    }
+  },
+  "computed_at": "2026-12-09T06:51:52+00:00"
+}

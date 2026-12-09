@@ -10,7 +10,8 @@
   const state = {online:false, demo:false, load:null, pane:'cs', result:null, selected:null, cases:[],
     evaluation:null, live:null, stress:null, liveRequest:0, evalBusy:false, diff:null, diffVersion:0, diffFormat:'slack',
     docs:[], drawer:null, siblings:[], version:0, searchVersion:0, drawerVersion:0, panelVersion:0, edits:'', replyTone:'standard',
-    audit:null, auditError:'', auditBusy:false, auditReply:null};
+    audit:null, auditError:'', auditBusy:false, auditReply:null, reverify:null,
+    auditVoice:'cx', auditTone:null, auditToneBusy:false, deliveryAsk:null};
   const services = ['HelloKittySweetDays','LivlyIsland','Pokecolo','PokecoloTwin','ENSAPIA'];
   const locales = ['KO','JA','EN','ZH-TW','ES'];
   const safeId = id => encodeURIComponent(String(id));
@@ -50,7 +51,17 @@
     if (body !== undefined) Object.assign(options,{method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     let res;
     try { res = await fetch(path, options); } catch { throw new Error(t('failed')); }
-    if (!res.ok) throw new Error(t(({400:'badRequest',401:'noPermission',403:'noPermission',404:'notFound',409:'changed',422:'badRequest'})[res.status] || 'failed') + ' (' + res.status + ')');
+    if (!res.ok) {
+      const err = new Error(t(({400:'badRequest',401:'noPermission',403:'noPermission',404:'notFound',409:'changed',422:'badRequest'})[res.status] || 'failed') + ' (' + res.status + ')');
+      // An audit source conflict says what changed since the last review. Only that body is kept; other errors stay message-only.
+      if (res.status === 409) {
+        try {
+          const detail = await res.json();
+          if (detail?.error === 'audit_snapshot_changed' && detail.reverify && typeof detail.reverify === 'object') err.reverify = detail.reverify;
+        } catch {}
+      }
+      throw err;
+    }
     try { return await res.json(); } catch { throw new Error(t('failed')); }
   }
   function formatTime(value) {
@@ -753,10 +764,14 @@
   // envelope. The browser fetches nothing live and never opens a decision, an apply or a reply on its own.
   const auditOrder = ['JA','EN','ZH-TW'];
   const auditSnapStates = ['candidate','aligned','unavailable'];
-  const auditStatuses = ['pending','keep','revise','hold','applied'];
+  const auditStatuses = ['pending','keep','revise','hold','applied','exception'];
+  const auditChannels = ['slack','github'];
+  const auditVoices = ['cx','ops','notice'];
+  const auditToneSources = ['gemini','gemini_cache','local_fallback'];
   function auditStage(review, status) {
     if (!review) return {current:'scan',done:[],skipped:[]};
-    if (status === 'keep') return {current:'',done:['scan','review'],skipped:['apply','reply']};
+    // An approved exception closes the review the way keep does: nothing is applied and no reply is drafted.
+    if (status === 'keep' || status === 'exception') return {current:'',done:['scan','review'],skipped:['apply','reply']};
     if (status === 'revise') return {current:'apply',done:['scan','review'],skipped:[]};
     if (status === 'applied') return {current:'reply',done:['scan','review','apply'],skipped:[]};
     return {current:'review',done:['scan'],skipped:[]};
@@ -789,6 +804,126 @@
     } else card.append(make('p',t('ref.noLink'),'hint'));
     return card;
   }
+  function factRow(label, value, cls) {
+    const row = make('div');
+    row.append(make('dt',label),make('dd',value,cls));
+    return row;
+  }
+  // The recorded run and the batch figures are saved demo data, not part of the audit envelope. Only the fields
+  // named here are printed; anything else a saved event carries is left out.
+  function savedProof(key) {
+    const value = window.DARKOPS_DEMO_DATA?.[key];
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  }
+  function matchTag(key, value) {
+    if (typeof value !== 'boolean') return null;
+    const tag = make('span',t(key+(value?'Yes':'No')),'tag');
+    tag.dataset.tone = value ? 'ok' : 'warn';
+    return tag;
+  }
+  function renderAuditTrace() {
+    const trace = savedProof('audit_trace');
+    hidden('auditTraceBlock',!trace);
+    if (!trace) return;
+    const events = list(trace.events).filter(ev => ev && typeof ev === 'object');
+    text('auditTraceCount',t('audit.trace.count',events.length));
+    $('auditTraceFacts').replaceChildren(...[['mode',trace.mode],['model',trace.model],['article',trace.article_id],
+      ['related',trace.related_article_id],['severity',trace.severity],['status',trace.status]]
+      .filter(([,value]) => plain(value)).map(([key,value]) => factRow(t('audit.trace.'+key),plain(value))));
+    $('auditTraceEvents').replaceChildren(...events.map(ev => {
+      const li = make('li'), head = make('p',undefined,'trace-head');
+      const name = tally(ev.step) == null ? plain(ev.step) : '', tool = plain(ev.tool);
+      // A numbered step keeps its recorded number; otherwise the list order is the order the events were saved in.
+      if (tally(ev.step) != null) li.value = ev.step;
+      if (name) head.append(make('strong',name));
+      if (tool) head.append(make('code',tool));
+      if (!name && !tool) head.append(make('strong','—'));
+      li.append(head);
+      const ids = list(ev.article_ids).map(plain).filter(Boolean);
+      const meta = [ids.length ? t('audit.trace.articles',ids.join(', ')) : '',
+        tally(ev.result_count) == null ? '' : t('audit.trace.results',ev.result_count)].filter(Boolean).join(' · ');
+      if (meta) li.append(make('p',meta,'row-meta'));
+      const checks = [matchTag('audit.trace.citation',ev.citation_match),matchTag('audit.trace.guide',ev.related_guide_match)].filter(Boolean);
+      if (checks.length) {
+        const line = make('p',undefined,'trace-checks');
+        line.append(...checks); li.append(line);
+      }
+      return li;
+    }));
+    hidden('auditTraceEvents',!events.length); hidden('auditTraceEmpty',Boolean(events.length));
+  }
+  // A rate is read as a 0–1 share. A value above 1, or one that fits its own counts only as a percentage, is
+  // already a percentage. Anything else that is not a usable number prints as unmeasured.
+  function auditRate(value, part, rest) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) return t('notMeasured');
+    const total = tally(part) != null && tally(rest) != null ? part + rest : 0;
+    const percent = value > 1 || (total > 0 && Math.abs(value - part/total) > 0.005 && Math.abs(value/100 - part/total) <= 0.005);
+    return (percent ? value : value * 100).toFixed(1) + '%';
+  }
+  // Two separate blocks: counts over everything screened, and metrics from the independently labelled sample.
+  // No ratio is derived from the alert counts, and a missing figure prints as unmeasured rather than as zero.
+  function renderAuditSummary() {
+    const sum = savedProof('audit_summary');
+    hidden('auditSummaryBlock',!sum);
+    if (!sum) return;
+    const count = value => tally(value) == null ? t('notMeasured') : String(value);
+    const stamp = formatTime(sum.computed_at);
+    text('auditSummaryAt',stamp ? t('audit.batch.computedAt',stamp) : '');
+    $('auditCoverage').replaceChildren(...[['eligible',sum.eligible],['completed',sum.completed],['unresolved',sum.unresolved],
+      ['beforeAlerts',sum.before_alerts],['afterAlerts',sum.after_alerts]].map(([key,value]) => factRow(t('audit.batch.'+key),count(value))));
+    text('auditSampleSize',t('audit.batch.reviewed',count(sum.reviewed)));
+    const metrics = sum.metrics && typeof sum.metrics === 'object' ? sum.metrics : null;
+    const table = $('auditMetrics');
+    table.replaceChildren();
+    hidden('auditMetrics',!metrics); hidden('auditMetricsNone',Boolean(metrics));
+    if (!metrics) return;
+    const side = key => metrics[key] && typeof metrics[key] === 'object' ? metrics[key] : {};
+    const before = side('before'), after = side('after'), head = table.createTHead().insertRow();
+    for (const key of ['metric','before','after']) {
+      const th = make('th',t('audit.batch.'+key)); th.scope = 'col'; head.append(th);
+    }
+    const body = table.createTBody();
+    const rows = [['fpr',m => auditRate(m.fpr,m.fp,m.tn)],['ffr',m => auditRate(m.flagged_false_rate,m.fp,m.tp)],
+      ...['tn','fp','tp','fn'].map(key => [key,m => count(m[key])])];
+    for (const [key,cell] of rows) {
+      const row = body.insertRow(), th = make('th',t('audit.batch.'+key));
+      th.scope = 'row'; row.append(th,make('td',cell(before)),make('td',cell(after)));
+    }
+  }
+  // Delivery audit log. An event reads as sent only when it says sent === true and status 'succeeded'; a dry run
+  // and an unavailable channel are worded as nothing sent, and any other combination as not confirmed.
+  const channelName = value => auditChannels.includes(value) ? {slack:'Slack',github:'GitHub'}[value] : plain(value);
+  const deliveryMode = mode => ['dry_run','live'].includes(mode) ? t('audit.delivery.mode.'+mode) : plain(mode) || '—';
+  function deliveryOutcome(ev) {
+    const status = plain(ev.status);
+    if (ev.sent === true && status === 'succeeded') return {label:t('audit.delivery.status.succeeded'),tone:'ok'};
+    if (ev.sent !== true && status === 'dry_run_recorded') return {label:t('audit.delivery.status.dry_run_recorded'),tone:'neutral'};
+    if (ev.sent !== true && status === 'unavailable') return {label:t('audit.delivery.status.unavailable'),tone:'warn'};
+    return {label:t('audit.delivery.status.unconfirmed',status || '—'),tone:'warn'};
+  }
+  function deliveryItem(ev) {
+    const li = make('li'), head = make('p',undefined,'delivery-head'), facts = make('dl',undefined,'audit-kv');
+    const badge = make('span',deliveryMode(ev.mode),'delivery-mode'), outcome = deliveryOutcome(ev);
+    const status = make('strong',outcome.label,'delivery-status'), hash = plain(ev.source_hash);
+    badge.dataset.mode = ['dry_run','live'].includes(ev.mode) ? ev.mode : 'other';
+    status.dataset.tone = outcome.tone;
+    head.append(badge,status);
+    const version = factRow(t('audit.delivery.fact.source'),
+      [plain(ev.source_id),/^[a-f0-9]{16,}$/i.test(hash) ? hash.slice(0,12)+'…' : hash].filter(Boolean).join(' · ') || '—','mono-id');
+    if (hash) version.lastChild.title = hash;
+    facts.append(factRow(t('audit.delivery.fact.channel'),[channelName(ev.channel),plain(ev.target)].filter(Boolean).join(' · ') || '—'),
+      factRow(t('audit.delivery.fact.actor'),plain(ev.actor) || '—'),factRow(t('audit.delivery.fact.at'),formatTime(ev.at) || '—'),
+      version,factRow(t('audit.delivery.fact.reason'),plain(ev.reason) || '—'));
+    li.append(head,facts);
+    return li;
+  }
+  // The tone draft belongs to one approved reply on one stored source: the review id plus the snapshot id.
+  function auditReplyKey() {
+    const review = state.audit?.review, reply = state.auditReply;
+    return review && review.status === 'applied' && reply && reply.id === review.id ? [review.id,plain(state.audit.snapshot?.id)].join('|') : '';
+  }
+  // Opening, then the approved reply exactly as it was loaded, then closing. Nothing else goes into the tone draft.
+  const auditToneText = made => [made.opening,state.auditReply.text,made.closing].filter(Boolean).join('\n\n');
   function renderAudit() {
     const env=state.audit, snap=env?.snapshot || {}, busy=state.auditBusy;
     const review=env?.review && typeof env.review==='object' ? env.review : null;
@@ -799,7 +934,7 @@
     text('auditState',!env ? t(state.auditError?'audit.state.offline':'audit.state.loading') :
       review ? statusLabel : t('audit.state.'+snapState)+' · '+statusLabel);
     $('auditState').dataset.tone=!env ? (state.auditError?'warn':'neutral') :
-      review ? ({applied:'ok',keep:'neutral',unknown:'neutral'})[status] || 'warn' : ({candidate:'warn',aligned:'ok'})[snapState] || 'neutral';
+      review ? ({applied:'ok',keep:'neutral',exception:'neutral',unknown:'neutral'})[status] || 'warn' : ({candidate:'warn',aligned:'ok'})[snapState] || 'neutral';
     const reviewId=review ? plain(review.id) : '';
     text('auditId',[plain(snap.id),reviewId && reviewId!==plain(snap.id) ? t('audit.reviewId',reviewId) : ''].filter(Boolean).join(' → ') || '—');
     const role=state.load?.role, roleName=Array.isArray(dictionary[role]) ? t(role) : plain(role);
@@ -829,13 +964,15 @@
     $('auditReference').replaceChildren(reference ? auditCard(reference,null) : make('p',t('audit.noReference'),'muted'));
     const candidate=typeof snap.candidate_text==='string' ? snap.candidate_text.trim() : '';
     text('auditCandidate',candidate);hidden('auditCandidateBlock',!candidate);
-    text('auditCandidateTitle',t(status==='applied'?'audit.candidateApplied':status==='keep'?'audit.candidateKept':'audit.candidate'));
+    text('auditCandidateTitle',t(status==='applied'?'audit.candidateApplied':['keep','exception'].includes(status)?'audit.candidateKept':'audit.candidate'));
     hidden('auditCandidateNote',status!=='applied');
     text('auditStepTitle',t('audit.stepTitle.'+(stage.current || 'closed')));
     const lineKey=!review ? 'audit.line.'+snapState : status==='pending' ? (reviewer?'':'audit.line.waiting') :
       status==='hold' ? (reviewer?'audit.line.hold':'audit.line.waiting') : status==='revise' ? (reviewer?'audit.line.revise':'audit.line.reviseWait') : 'audit.line.'+status;
     text('auditLine',lineKey?t(lineKey):'');hidden('auditLine',!lineKey);
     const decided=Boolean(review) && status!=='pending';
+    // An exception is an intended difference: its reason is shown as the approved reason for leaving the source as it is.
+    text('auditReasonLabel',t(status==='exception'?'audit.fact.exceptionReason':'audit.fact.reason'));
     text('auditReasonText',decided?plain(review.reason):'');text('auditActor',decided?plain(review.actor):'');
     for(const id of ['auditReasonText','auditActor'])$(id).parentElement.hidden=!$(id).textContent;
     hidden('auditFacts',!$('auditReasonText').textContent && !$('auditActor').textContent);
@@ -849,10 +986,35 @@
     hidden('auditReplyBlock',status!=='applied');
     hidden('auditReplyLoad',Boolean(reply));$('auditReplyLoad').disabled=busy;
     hidden('auditReplyBox',!reply);$('auditReply').value=reply;
+    // Tone draft: offered only for a loaded approved reply. A draft made for another review or source version is dropped.
+    const toneKey=reply ? auditReplyKey() : '';
+    if(state.auditTone && state.auditTone.key!==toneKey)state.auditTone=null;
+    if($('auditToneBlock').dataset.key!==toneKey){$('auditToneBlock').dataset.key=toneKey;text('auditToneStatus','');}
+    const toneReady=Boolean(toneKey) && typeof window.DarkOpsDemo?.getTone==='function', made=toneReady ? state.auditTone : null;
+    hidden('auditToneBlock',!toneReady);
+    for(const input of document.querySelectorAll('input[name="auditVoice"]')){input.checked=input.value===state.auditVoice;input.disabled=state.auditToneBusy;}
+    $('auditToneRun').disabled=state.auditToneBusy;
+    hidden('auditToneResult',!made);
+    // The source tag is what getTone reported: a fresh Gemini draft, a saved Gemini draft, or the local fallback.
+    text('auditToneSource',made?t('audit.tone.source.'+made.source):'');
+    $('auditToneSource').dataset.source=made?made.source:'';
+    $('auditToneSource').dataset.tone=made ? ({gemini:'ok',gemini_cache:'neutral',local_fallback:'warn'})[made.source] : 'neutral';
+    text('auditToneReason',made && made.reason ? t('audit.tone.reason',made.reason) : '');
+    text('auditToneOpening',made?made.opening:'');text('auditToneClosing',made?made.closing:'');
+    for(const id of ['auditToneOpening','auditToneClosing'])$(id).parentElement.hidden=!$(id).textContent;
+    text('auditTonePreviewLabel',made?t('audit.tone.preview',t('audit.tone.voice.'+made.voice)):'');
+    $('auditTonePreview').value=made?auditToneText(made):'';
     const faq=status==='applied' ? allowedUrl(reference?.url) : '';
     hidden('auditFaqLink',!faq);
     if(faq)$('auditFaqLink').href=faq;else $('auditFaqLink').removeAttribute('href');
     text('auditLock',status==='applied'?'':t('audit.locked',statusLabel));hidden('auditLock',status==='applied');
+    // The log is read-only for everyone. The dry-run and live buttons exist only for a reviewer on an applied review.
+    const deliveries=list(env.delivery_events).filter(item=>item && typeof item==='object');
+    hidden('auditDeliveryBlock',status!=='applied' && !deliveries.length);
+    hidden('auditDeliveryControls',!reviewer || status!=='applied');
+    for(const id of ['auditChannel','auditDryRun','auditLiveOpen'])$(id).disabled=busy;
+    $('auditDeliveries').replaceChildren(...deliveries.map(deliveryItem));
+    hidden('auditDeliveries',!deliveries.length);hidden('auditDeliveryEmpty',Boolean(deliveries.length));
     const history=list(review?.history).filter(item=>item && typeof item==='object');
     $('auditHistory').replaceChildren(...history.map(item=>{
       const key='audit.action.'+plain(item.action), li=make('li');
@@ -861,22 +1023,72 @@
       return li;
     }));
     hidden('auditHistoryBlock',!history.length);
+    renderAuditTrace();renderAuditSummary();
+  }
+  // Stale-source re-verification: the reverify body of a 409 audit_snapshot_changed. Read-only. It prints the earlier
+  // decision and the changed excerpts exactly as sent; a code without a label here is printed as sent.
+  let reverifyOpener;
+  function renderReverify() {
+    const info=state.reverify;
+    if(!info)return;
+    const previous=info.previous && typeof info.previous==='object' ? info.previous : {};
+    const label=(codes,prefix,value)=>codes.includes(plain(value)) ? t(prefix+plain(value)) : plain(value);
+    const reason=typeof previous.reason==='string' ? previous.reason.trim() : '';
+    const facts=[['reverifyDecision',label(auditStatuses,'audit.status.',previous.status)],
+      ['reverifyReason',reason || t('reverify.noReason')],['reverifyPrevId',plain(previous.id)],
+      ['reverifyCurrent',[label(auditSnapStates,'audit.state.',info.current_state),plain(info.current_id)].filter(Boolean).join(' · ')]];
+    for(const [id,value] of facts){text(id,value);$(id).parentElement.hidden=!value;}
+    const changes=list(info.changes).filter(change=>change && typeof change==='object' &&
+      typeof change.unified_diff==='string' && change.unified_diff.trim());
+    $('reverifyChanges').replaceChildren(...changes.map(change=>{
+      const item=make('div',undefined,'reverify-change'), scope=plain(change.scope);
+      const diff=make('pre',change.unified_diff.replace(/\s+$/,''),'reverify-diff');
+      // A scope that is a language code marks the excerpt's language, as the source quotes do.
+      if(/^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(scope))diff.lang=scope.toLowerCase();
+      item.append(make('h4',t('reverify.scope',scope || '—')),diff);
+      return item;
+    }));
+    hidden('reverifyChanges',!changes.length);hidden('reverifyLegend',!changes.length);
+    // Two separate facts: the earlier excerpts were not kept, and nothing is available to show as changed.
+    // Neither one means the source is unchanged, so the notes say the source still has to be checked.
+    hidden('reverifyBefore',info.before_available!==false);hidden('reverifyEmpty',Boolean(changes.length));
+  }
+  function openReverify(info, opener) {
+    const dialog=$('reverifyDialog');
+    state.reverify=info;renderReverify();
+    if(dialog.open)return;
+    reverifyOpener=opener;dialog.returnValue='';
+    dialog.showModal();dialog.querySelector('.drawer-scroll').scrollTop=0;$('reverifyTitle').focus();
+  }
+  // Escape and the close button only give focus back. The reload button alone asks for the latest audit, through
+  // the same GET as the refresh button: nothing is decided, approved or applied from this dialog.
+  function reverifyClosed() {
+    const reload=$('reverifyDialog').returnValue==='reload', opener=reverifyOpener;
+    state.reverify=null;reverifyOpener=null;
+    if(reload){loadAudit(true).then(()=>$('auditStepTitle').focus({preventScroll:true}));return;}
+    if(opener?.isConnected && !opener.disabled && opener.getClientRects().length)opener.focus();
+    else $('auditStepTitle').focus({preventScroll:true});
   }
   // Every audit endpoint except reply answers with the same envelope, so each call replaces the whole view.
   // done is the feedback after success: a string, or a function of the new envelope.
   async function auditCall(path, body, done, focus) {
     if(state.auditBusy || !rolePermits('audit'))return false;
+    const opener=document.activeElement;
     state.auditBusy=true;if(!state.audit)state.auditError='';
     text('auditFeedback',state.audit?t('working'):'');renderAudit();
-    let ok=false;
+    let ok=false, stale=null;
     try{
       const env=await request(path,body);
       if(!env || typeof env!=='object' || !env.snapshot || typeof env.snapshot!=='object')throw new Error(t('failed'));
       state.audit=env;state.auditError='';ok=true;
       text('auditFeedback',typeof done==='function' ? done(env) : done || '');
     }catch(e){
-      if(state.audit)text('auditFeedback',e.message);else state.auditError=e.message;
+      stale=e.reverify && typeof e.reverify==='object' ? e.reverify : null;
+      const message=stale ? t('reverify.feedback') : e.message;
+      if(state.audit)text('auditFeedback',message);else state.auditError=message;
     }finally{state.auditBusy=false;renderAudit();}
+    // The dialog opens after the pane is interactive again, so closing it can hand focus back to the control that was used.
+    if(stale)openReverify(stale,opener);
     if(ok && focus)$('auditStepTitle').focus({preventScroll:true});
     return ok;
   }
@@ -886,7 +1098,7 @@
     const review=state.audit?.review;
     if(!review || !state.audit.can_review)return;
     const choice=document.querySelector('input[name="auditDecision"]:checked')?.value;
-    if(!['keep','revise','hold'].includes(choice)){text('auditFeedback',t('audit.needChoice'));$('auditRevise').focus();return;}
+    if(!['keep','exception','revise','hold'].includes(choice)){text('auditFeedback',t('audit.needChoice'));$('auditRevise').focus();return;}
     // The server requires a trimmed reason of at most 800 characters on every decision.
     const reason=$('auditReason').value.trim();
     if(!reason){text('auditFeedback',t('audit.needReason'));$('auditReason').focus();return;}
@@ -896,7 +1108,8 @@
   async function loadAuditReply() {
     const review=state.audit?.review;
     if(!review || review.status!=='applied' || state.auditBusy || !rolePermits('audit'))return;
-    state.auditBusy=true;text('auditFeedback',t('working'));renderAudit();
+    // A tone draft is tied to the reply text it was made for, so it goes whenever the reply is fetched again.
+    state.auditBusy=true;state.auditTone=null;text('auditFeedback',t('working'));text('auditToneStatus','');renderAudit();
     let refusal='';
     try{
       const out=await request('api/audit/reply',{id:review.id});
@@ -908,11 +1121,79 @@
     if(refusal)await auditCall('api/audit',undefined,refusal);
     else $('auditReply').focus({preventScroll:true});
   }
-  async function copyAuditReply() {
-    const field=$('auditReply'), value=field.value;
+  async function copyAuditText(field, value, statusId) {
     if(!value)return;
-    try{await navigator.clipboard.writeText(value);text('auditFeedback',t('copied'));}
-    catch{field.focus();field.select();let ok=false;try{ok=document.execCommand('copy');}catch{}text('auditFeedback',t(ok?'copied':'copyManual'));}
+    try{await navigator.clipboard.writeText(value);text(statusId,t('copied'));}
+    catch{field.focus();field.select();let ok=false;try{ok=document.execCommand('copy');}catch{}text(statusId,t(ok?'copied':'copyManual'));}
+  }
+  function copyAuditReply() {
+    return copyAuditText($('auditReply'),$('auditReply').value,'auditFeedback');
+  }
+  // The copy is rebuilt from the approved reply held in state and the draft's own opening and closing, and only
+  // while that reply is still the approved one on screen. Copying puts text on the clipboard; it sends nothing.
+  function copyAuditTone() {
+    const made=state.auditTone, field=$('auditTonePreview');
+    if(!made || made.key!==auditReplyKey())return;
+    field.value=auditToneText(made);
+    return copyAuditText(field,auditToneText(made),'auditToneStatus');
+  }
+  // Runs only from the tone button. getTone takes the selected speaker and nothing else: no typed prompt, no key.
+  async function makeAuditTone() {
+    const key=auditReplyKey(), voice=state.auditVoice;
+    if(!key || state.auditToneBusy || !auditVoices.includes(voice) || typeof window.DarkOpsDemo?.getTone!=='function')return;
+    state.auditToneBusy=true;state.auditTone=null;text('auditToneStatus',t('working'));renderAudit();
+    let made=null;
+    try{
+      const out=await window.DarkOpsDemo.getTone(voice);
+      // A draft is used only when it is for the speaker asked for, names a known source and has an opening or a closing.
+      if(out && typeof out==='object' && out.voice===voice && auditToneSources.includes(out.source) &&
+        typeof out.opening==='string' && typeof out.closing==='string' && (out.opening.trim() || out.closing.trim()))
+        made={key,voice,opening:out.opening.trim(),closing:out.closing.trim(),source:out.source,reason:plain(out.reason)};
+    }catch{}
+    state.auditToneBusy=false;
+    // A draft that comes back after the review or the source moved on is dropped.
+    const current=key===auditReplyKey() && voice===state.auditVoice;
+    if(current){state.auditTone=made;text('auditToneStatus',made?'':t('audit.tone.failed'));}
+    renderAudit();
+    if(!current)return;
+    const target=$(made?'auditTonePreview':'auditToneRun');
+    if(target.getClientRects().length)target.focus({preventScroll:true});
+  }
+  // Delivery test. A dry run is recorded straight from its button; a live send is asked for only by the confirm
+  // button of the delivery dialog. The message shown afterwards is the delivery_event the server returned.
+  async function dispatchAudit(mode, channel, ask) {
+    const env=state.audit, review=env?.review, opener=$(mode==='live'?'auditLiveOpen':'auditDryRun');
+    if(!review || review.status!=='applied' || !env.can_review || !auditChannels.includes(channel))return;
+    // A live send confirmed for one review and source version is not carried over to another.
+    if(ask && (ask.id!==plain(review.id) || ask.version!==plain(env.snapshot?.id))){text('auditFeedback',t('changed'));return;}
+    await auditCall('api/audit/dispatch',{id:review.id,mode,channel},done=>{
+      const item=done.delivery_event && typeof done.delivery_event==='object' ? done.delivery_event : null;
+      return item ? t('audit.delivery.done',deliveryMode(item.mode),deliveryOutcome(item).label) : t('audit.delivery.noEvent');
+    });
+    if(opener.isConnected && !opener.disabled && opener.getClientRects().length)opener.focus({preventScroll:true});
+  }
+  function renderDeliveryAsk() {
+    const ask=state.deliveryAsk;
+    if(!ask)return;
+    text('deliveryChannel',channelName(ask.channel));
+    text('deliverySource',[ask.service,ask.article ? t('audit.article',ask.article) : ''].filter(Boolean).join(' · ') || '—');
+    text('deliveryVersion',ask.version || '—');text('deliveryReview',ask.id);
+  }
+  function openDeliveryAsk() {
+    const env=state.audit, review=env?.review, channel=$('auditChannel').value, dialog=$('deliveryDialog');
+    if(!review || review.status!=='applied' || !env.can_review || state.auditBusy || !auditChannels.includes(channel) || dialog.open)return;
+    const snap=env.snapshot || {};
+    state.deliveryAsk={id:plain(review.id),channel,version:plain(snap.id),service:plain(snap.service),article:plain(snap.article_id)};
+    renderDeliveryAsk();dialog.returnValue='';
+    // Focus starts on the title, not on a button, so Enter right after opening confirms nothing.
+    dialog.showModal();$('deliveryTitle').focus();
+  }
+  // Escape, the close button and cancel send nothing and give focus back to the button that opened the dialog.
+  function deliveryAskClosed() {
+    const ask=state.deliveryAsk, send=$('deliveryDialog').returnValue==='send';
+    state.deliveryAsk=null;
+    if(send && ask)dispatchAudit('live',ask.channel,ask);
+    else if($('auditLiveOpen').getClientRects().length)$('auditLiveOpen').focus({preventScroll:true});
   }
   function renderLive(){
     const live=state.live;
@@ -1012,8 +1293,8 @@
   }
   function languageChanged() {
     ui=$('uiLang').value;try{localStorage.setItem('darkops-ui',ui);}catch{}
-    text('copyStatus','');text('reviewFeedback','');text('drawerFeedback','');text('notice','');text('auditFeedback','');
-    renderChrome();renderResult();renderQueue();renderCase();renderDrawer();renderEvaluation();renderDiff();renderAudit();
+    text('copyStatus','');text('reviewFeedback','');text('drawerFeedback','');text('notice','');text('auditFeedback','');text('auditToneStatus','');
+    renderChrome();renderResult();renderQueue();renderCase();renderDrawer();renderEvaluation();renderDiff();renderAudit();renderReverify();renderDeliveryAsk();
     renderSources($('docs'),state.docs,'noResults');text('searchStatus',t('showing',state.docs.length));
   }
   function bind() {
@@ -1028,6 +1309,20 @@
       if(review && state.audit.can_review)auditCall('api/audit/apply',{id:review.id},t('audit.appliedOk'),true);
     });
     $('auditReplyLoad').addEventListener('click',loadAuditReply);$('auditReplyCopy').addEventListener('click',copyAuditReply);
+    $('auditToneRun').addEventListener('click',makeAuditTone);$('auditToneCopy').addEventListener('click',copyAuditTone);
+    for(const input of document.querySelectorAll('input[name="auditVoice"]'))input.addEventListener('change',()=>{
+      if(!auditVoices.includes(input.value))return;
+      // A draft made for another speaker is dropped, so the preview always belongs to the speaker shown as selected.
+      state.auditVoice=input.value;state.auditTone=null;text('auditToneStatus','');renderAudit();
+    });
+    $('auditDryRun').addEventListener('click',()=>dispatchAudit('dry_run',$('auditChannel').value));
+    $('auditLiveOpen').addEventListener('click',openDeliveryAsk);
+    for(const id of ['deliveryClose','deliveryCancel'])$(id).addEventListener('click',()=>$('deliveryDialog').close());
+    $('deliveryConfirm').addEventListener('click',()=>$('deliveryDialog').close('send'));
+    $('deliveryDialog').addEventListener('close',deliveryAskClosed);
+    $('reverifyClose').addEventListener('click',()=>$('reverifyDialog').close());
+    $('reverifyReload').addEventListener('click',()=>$('reverifyDialog').close('reload'));
+    $('reverifyDialog').addEventListener('close',reverifyClosed);
     $('preset').addEventListener('change',()=>{
       const preset=list(state.load?.scenarios).find(s=>String(s.id)===$('preset').value);
       if(!preset)return;

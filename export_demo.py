@@ -15,6 +15,11 @@ from review_display import TOPICS, catalogue
 ROOT = Path(__file__).resolve().parent
 
 
+def public_data(name):
+    path = ROOT / "data" / name
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
 def fixture(client, sample, *, uid=""):
     data = {**sample, "uid": uid, "input_type": sample["type"]}
     reply = client.post("/api/analyze",json=data)
@@ -67,7 +72,9 @@ def generate():
                               has_verified_evidence=bool(r["evidence"]),copy_lock=r["copy_lock"]))
         counts = load["stats"]["by_type"]
         public = catalogue(counts,{"faq","legal"},0,"public")
-        return dict(version=2, audit=audit, scenarios=scenarios, examples=examples, panel=panel,title_topics=TOPICS,
+        return dict(version=2, audit=audit, audit_tones=public_data("public_reply_tones.json"),
+                    audit_trace=public_data("audit_public_trace.json"),
+                    audit_summary=public_data("audit_batch_summary.json"), scenarios=scenarios, examples=examples, panel=panel,title_topics=TOPICS,
                     request_rules=REQUEST_RULES,rights={"request":DEMO_DEFAULT,"grant":DEMO_GRANT},
                     stats=dict(total=public["total"],visible_total=public["visible"],stale_cnt=public["quarantined"],catalogue=public),
                     stress=stress_report(domain),diff={k:edge2(domain,k) for k in ("EN","ES")})

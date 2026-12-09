@@ -301,3 +301,36 @@ test('snapshot audit provides one review and the scoped local reply stays locked
   assert.deepEqual((await call('api/audit/apply',request)).review,applied.review);
   assert.match((await call('api/audit/reply',request)).text,/5080628022681/);
 });
+
+test('browser audit records a dry-run and marks live unavailable without pretending either was sent', async () => {
+  const {call}=openDemo();
+  const opened=await call('api/audit/scan',{});
+  const id=opened.review.id;
+  await assert.rejects(call('api/audit/dispatch',{id,mode:'dry_run',channel:'github'}),/409/);
+  await call('api/audit/decision',{id,decision:'revise',reason:'Use the verified guide.'});
+  await call('api/audit/apply',{id});
+  const simulated=await call('api/audit/dispatch',{id,mode:'dry_run',channel:'github'});
+  assert.equal(simulated.delivery_event.status,'dry_run_recorded');
+  assert.equal(simulated.delivery_event.sent,false);
+  assert.equal(simulated.delivery_event.reason,'Use the verified guide.');
+  assert.match(simulated.delivery_event.source_hash,/^[a-f0-9]{64}$/);
+  await call('api/audit/dispatch',{id,mode:'dry_run',channel:'github'});
+  const unavailable=await call('api/audit/dispatch',{id,mode:'live',channel:'slack'});
+  assert.equal(unavailable.delivery_event.status,'unavailable');
+  assert.equal(unavailable.delivery_event.sent,false);
+  assert.equal((await call('api/audit')).delivery_events.length,2);
+});
+
+test('the browser requests only a supported speaker and uses local framing when the server rejects it', async () => {
+  const requests=[];
+  const active=new URL('https://demo.example/final/');
+  const {env}=openDemo(new MemoryStorage(),{location:active,fetch:async (url,options)=>{
+    requests.push({url,body:JSON.parse(options.body)});
+    return {ok:false};
+  }});
+  const tone=await env.window.DarkOpsDemo.getTone('ops');
+  assert.deepEqual(requests,[{url:'/api/final-tone',body:{voice:'ops'}}]);
+  assert.equal(tone.voice,'ops');
+  assert.equal(tone.source,'local_fallback');
+  assert.ok(tone.opening);
+});

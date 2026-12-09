@@ -144,7 +144,9 @@
     if (!snapshot) error('404');
     const storageKey = 'audit:' + snapshot.id;
     let review = get(storageKey);
-    const envelope = () => copy({snapshot, review, can_review:true, practice:true});
+    const deliveriesKey = 'audit-deliveries:' + snapshot.id;
+    const envelope = () => copy({snapshot, review, can_review:true, practice:true,
+                                 delivery_events:get(deliveriesKey)||[]});
     if (path === '/api/audit') return envelope();
 
     const event = (action, actor) => ({action, actor, at:stamp()});
@@ -163,11 +165,26 @@
       return {text:snapshot.candidate_text + '\n' + snapshot.reference.url};
     }
 
+    if (path === '/api/audit/dispatch') {
+      if (review.status !== 'applied') error('409');
+      const {mode,channel}=body;
+      if (!['dry_run','live'].includes(mode) || !['slack','github'].includes(channel)) error('400');
+      const existing=get(deliveriesKey)||[];
+      let delivery=existing.find(row=>row.mode===mode && row.channel===channel);
+      if (!delivery) {
+        delivery={id:key(),mode,channel,actor:'demo reviewer',at:stamp(),source_id:snapshot.id,
+          source_hash:snapshot.source_hash,reason:review.reason,target:'unconfigured',
+          status:mode==='dry_run'?'dry_run_recorded':'unavailable',sent:false};
+        set(deliveriesKey,[...existing,delivery]);
+      }
+      return {...envelope(),delivery_event:copy(delivery)};
+    }
+
     let target, reason;
     if (path === '/api/audit/decision') {
       target = body.decision;
       reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-      if (!['keep','revise','hold'].includes(target) || reason.length > 800) error('400');
+      if (!['keep','revise','hold','exception'].includes(target) || reason.length > 800) error('400');
       if (!reason) error('422');
       if (target === review.status && reason === review.reason) return envelope();
       if (!['pending','hold'].includes(review.status)) error('409');
@@ -314,7 +331,28 @@
     })();
     try{await sending;}finally{sending=null;}
   }
+  async function getTone(voice) {
+    if (viewing) error('403');
+    const options=data.audit_tones||{};
+    if (!Object.hasOwn(options,voice)) error('400');
+    const {opening,closing}=options[voice];
+    const fallback=reason=>({voice,opening:opening[0],closing:closing[0],source:'local_fallback',reason});
+    if (!published) return fallback('offline');
+    try {
+      const response=await fetch('/api/final-tone',{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({voice})});
+      if (!response.ok) return fallback('provider_unavailable');
+      const result=await response.json();
+      if (result.voice!==voice || !opening.includes(result.opening) || !closing.includes(result.closing) ||
+          !['gemini','gemini_cache','local_fallback'].includes(result.source)) return fallback('invalid_output');
+      return {voice,opening:result.opening,closing:result.closing,source:result.source,reason:result.reason||null};
+    } catch {
+      return fallback('provider_unavailable');
+    }
+  }
+
   window.DarkOpsDemo={
+    getTone,
     share:async()=>{
       if(!published||viewing)error('403');
       await transmit(true);
