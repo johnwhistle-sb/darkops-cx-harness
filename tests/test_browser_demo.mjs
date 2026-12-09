@@ -334,3 +334,19 @@ test('the browser requests only a supported speaker and uses local framing when 
   assert.equal(tone.source,'local_fallback');
   assert.ok(tone.opening);
 });
+
+test('the browser displays fresh Gemini wording and rejects malformed results', async () => {
+  const active=new URL('https://demo.example/final/');
+  const wording={
+    voice:'ops',
+    opening:'アイテム交換の案内内容を共有します。',
+    closing:'案内にあたっては公式ガイドを確認してください。',
+    source:'gemini', reason:null,
+  };
+  const {env}=openDemo(new MemoryStorage(),{location:active,fetch:async ()=>
+    ({ok:true,json:async()=>wording})});
+  const received=await env.window.DarkOpsDemo.getTone('ops');
+  for (const [key,value] of Object.entries(wording)) assert.equal(received[key],value);
+  wording.opening='Invalid because the line has no sentence terminator';
+  assert.equal((await env.window.DarkOpsDemo.getTone('ops')).reason,'invalid_output');
+});

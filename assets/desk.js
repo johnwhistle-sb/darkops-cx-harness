@@ -917,12 +917,13 @@
     li.append(head,facts);
     return li;
   }
-  // The tone draft belongs to one approved reply on one stored source: the review id plus the snapshot id.
+  // The AI tone preview belongs to one approved reply on one stored source: the review id plus the snapshot id.
   function auditReplyKey() {
     const review = state.audit?.review, reply = state.auditReply;
     return review && review.status === 'applied' && reply && reply.id === review.id ? [review.id,plain(state.audit.snapshot?.id)].join('|') : '';
   }
-  // Opening, then the approved reply exactly as it was loaded, then closing. Nothing else goes into the tone draft.
+  // Opening, then the approved reply exactly as it was loaded, then closing. Nothing else goes into the preview,
+  // and the preview is display-only: the one copy action is the approved draft's own button.
   const auditToneText = made => [made.opening,state.auditReply.text,made.closing].filter(Boolean).join('\n\n');
   function renderAudit() {
     const env=state.audit, snap=env?.snapshot || {}, busy=state.auditBusy;
@@ -986,7 +987,7 @@
     hidden('auditReplyBlock',status!=='applied');
     hidden('auditReplyLoad',Boolean(reply));$('auditReplyLoad').disabled=busy;
     hidden('auditReplyBox',!reply);$('auditReply').value=reply;
-    // Tone draft: offered only for a loaded approved reply. A draft made for another review or source version is dropped.
+    // AI tone preview: offered only for a loaded approved reply. One made for another review or source version is dropped.
     const toneKey=reply ? auditReplyKey() : '';
     if(state.auditTone && state.auditTone.key!==toneKey)state.auditTone=null;
     if($('auditToneBlock').dataset.key!==toneKey){$('auditToneBlock').dataset.key=toneKey;text('auditToneStatus','');}
@@ -995,11 +996,14 @@
     for(const input of document.querySelectorAll('input[name="auditVoice"]')){input.checked=input.value===state.auditVoice;input.disabled=state.auditToneBusy;}
     $('auditToneRun').disabled=state.auditToneBusy;
     hidden('auditToneResult',!made);
-    // The source tag is what getTone reported: a fresh Gemini draft, a saved Gemini draft, or the local fallback.
+    // The source tag is what getTone reported: lines Gemini generated now, a stored Gemini generation, or the fixed
+    // local backup. Only the first two are labelled as AI lines.
     text('auditToneSource',made?t('audit.tone.source.'+made.source):'');
     $('auditToneSource').dataset.source=made?made.source:'';
     $('auditToneSource').dataset.tone=made ? ({gemini:'ok',gemini_cache:'neutral',local_fallback:'warn'})[made.source] : 'neutral';
     text('auditToneReason',made && made.reason ? t('audit.tone.reason',made.reason) : '');
+    const lineKind=made && made.source==='local_fallback' ? 'Local' : '';
+    text('auditToneOpeningLabel',made?t('audit.tone.opening'+lineKind):'');text('auditToneClosingLabel',made?t('audit.tone.closing'+lineKind):'');
     text('auditToneOpening',made?made.opening:'');text('auditToneClosing',made?made.closing:'');
     for(const id of ['auditToneOpening','auditToneClosing'])$(id).parentElement.hidden=!$(id).textContent;
     text('auditTonePreviewLabel',made?t('audit.tone.preview',t('audit.tone.voice.'+made.voice)):'');
@@ -1108,7 +1112,7 @@
   async function loadAuditReply() {
     const review=state.audit?.review;
     if(!review || review.status!=='applied' || state.auditBusy || !rolePermits('audit'))return;
-    // A tone draft is tied to the reply text it was made for, so it goes whenever the reply is fetched again.
+    // A tone preview is tied to the reply text it was made for, so it goes whenever the reply is fetched again.
     state.auditBusy=true;state.auditTone=null;text('auditFeedback',t('working'));text('auditToneStatus','');renderAudit();
     let refusal='';
     try{
@@ -1129,15 +1133,8 @@
   function copyAuditReply() {
     return copyAuditText($('auditReply'),$('auditReply').value,'auditFeedback');
   }
-  // The copy is rebuilt from the approved reply held in state and the draft's own opening and closing, and only
-  // while that reply is still the approved one on screen. Copying puts text on the clipboard; it sends nothing.
-  function copyAuditTone() {
-    const made=state.auditTone, field=$('auditTonePreview');
-    if(!made || made.key!==auditReplyKey())return;
-    field.value=auditToneText(made);
-    return copyAuditText(field,auditToneText(made),'auditToneStatus');
-  }
   // Runs only from the tone button. getTone takes the selected speaker and nothing else: no typed prompt, no key.
+  // What comes back is shown as a preview only; nothing here copies or sends it.
   async function makeAuditTone() {
     const key=auditReplyKey(), voice=state.auditVoice;
     if(!key || state.auditToneBusy || !auditVoices.includes(voice) || typeof window.DarkOpsDemo?.getTone!=='function')return;
@@ -1145,13 +1142,13 @@
     let made=null;
     try{
       const out=await window.DarkOpsDemo.getTone(voice);
-      // A draft is used only when it is for the speaker asked for, names a known source and has an opening or a closing.
+      // A result is used only when it is for the speaker asked for, names a known source and has an opening or a closing.
       if(out && typeof out==='object' && out.voice===voice && auditToneSources.includes(out.source) &&
         typeof out.opening==='string' && typeof out.closing==='string' && (out.opening.trim() || out.closing.trim()))
         made={key,voice,opening:out.opening.trim(),closing:out.closing.trim(),source:out.source,reason:plain(out.reason)};
     }catch{}
     state.auditToneBusy=false;
-    // A draft that comes back after the review or the source moved on is dropped.
+    // A result that comes back after the review or the source moved on is dropped.
     const current=key===auditReplyKey() && voice===state.auditVoice;
     if(current){state.auditTone=made;text('auditToneStatus',made?'':t('audit.tone.failed'));}
     renderAudit();
@@ -1309,10 +1306,10 @@
       if(review && state.audit.can_review)auditCall('api/audit/apply',{id:review.id},t('audit.appliedOk'),true);
     });
     $('auditReplyLoad').addEventListener('click',loadAuditReply);$('auditReplyCopy').addEventListener('click',copyAuditReply);
-    $('auditToneRun').addEventListener('click',makeAuditTone);$('auditToneCopy').addEventListener('click',copyAuditTone);
+    $('auditToneRun').addEventListener('click',makeAuditTone);
     for(const input of document.querySelectorAll('input[name="auditVoice"]'))input.addEventListener('change',()=>{
       if(!auditVoices.includes(input.value))return;
-      // A draft made for another speaker is dropped, so the preview always belongs to the speaker shown as selected.
+      // Lines made for another speaker are dropped, so the preview always belongs to the speaker shown as selected.
       state.auditVoice=input.value;state.auditTone=null;text('auditToneStatus','');renderAudit();
     });
     $('auditDryRun').addEventListener('click',()=>dispatchAudit('dry_run',$('auditChannel').value));

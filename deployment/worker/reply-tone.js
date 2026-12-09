@@ -1,6 +1,13 @@
 const MAX_TONE_REQUESTS_PER_DAY = 30;
 const TONE_MODEL = 'gemini-3.5-flash-lite';
-const TONE_VERSION = 'livly-ja-framing-v1';
+const TONE_VERSION = 'livly-ja-framing-v2';
+const TONE_STYLES = {
+  cx:'a customer support agent who thanks a player and uses warm, respectful language',
+  ops:'an internal operations teammate briefing support staff in a concise, direct register',
+  notice:'the service team writing a neutral public notice to players',
+};
+const JAPANESE_TONE_LINE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー、・]{5,71}。$/u;
+const POLICY_WORDS = /返金|補償|保証|確約|必ず|無料|有料|期限|対象外|義務|禁止|許可|規約|法令|できます|できません/;
 
 function toneJson(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -32,12 +39,13 @@ async function toneRequestBody(request) {
   }
 }
 
-function toneValid(option, suggestion) {
-  return typeof suggestion?.opening === 'string' && typeof suggestion?.closing === 'string'
-    && option.opening.includes(suggestion.opening) && option.closing.includes(suggestion.closing);
+function toneValid(suggestion) {
+  if (!suggestion || Object.keys(suggestion).length !== 2) return false;
+  return [suggestion.opening, suggestion.closing].every(line =>
+    typeof line === 'string' && line.endsWith('。') && JAPANESE_TONE_LINE.test(line) && !POLICY_WORDS.test(line));
 }
 
-export async function auditReplyTone(request, env, voices, now = new Date(), outbound = fetch) {
+export async function auditReplyTone(request, env, voices, now = new Date(), outbound = (...args) => globalThis.fetch(...args)) {
   if (request.method !== 'POST') return toneJson({error:'method_not_allowed'},405);
   if (request.headers.get('Origin') !== new URL(request.url).origin) return toneJson({error:'origin_required'},403);
   const body = await toneRequestBody(request);
@@ -57,7 +65,7 @@ export async function auditReplyTone(request, env, voices, now = new Date(), out
   try {
     const cached = await env.DB.prepare('SELECT opening, closing FROM public_tone_cache WHERE cache_key = ?')
                                .bind(cacheKey).first();
-    if (toneValid(option,cached)) return toneJson({voice,...cached,source:'gemini_cache',reason:null});
+    if (toneValid(cached)) return toneJson({voice,...cached,source:'gemini_cache',reason:null});
     const reserved = await env.DB.prepare(
       'INSERT INTO public_tone_daily(day,calls) VALUES(?,1) ' +
       'ON CONFLICT(day) DO UPDATE SET calls=calls+1 WHERE calls < ? RETURNING calls',
@@ -68,22 +76,31 @@ export async function auditReplyTone(request, env, voices, now = new Date(), out
   }
 
   let response;
-  const prompt = 'Select a natural Japanese opening and closing for this type of speaker (' + voice +
-    ') framing an existing official trade-function draft. Use one exact opening and one exact closing ' +
-    'from these approved options. Do not add policy, terms, promises, claims, or URLs. ' +
-    'Return only a JSON object with exactly opening and closing. Approved options: ' + JSON.stringify(option);
+  const prompt = 'Write an original Japanese opening and closing to frame an existing help-center paragraph ' +
+    'about Livly Island item trading. Write in the voice of ' + TONE_STYLES[voice] + '. ' +
+    'The paragraph and official reference will be inserted between your lines. ' +
+    'In the opening, introduce the topic or acknowledge the reader. In the closing, invite the reader ' +
+    'to check the guidance or tell them where to direct questions. Each line must be one short complete ' +
+    'sentence ending in 。, using Japanese script. Include no policy claims, requirements, promises, ' +
+    'amounts, dates, links, or restatement of the paragraph. Return exactly the JSON fields opening and closing.';
   try {
     response = await outbound(
       'https://generativelanguage.googleapis.com/v1beta/models/' + TONE_MODEL + ':generateContent',
-      {method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+      {method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
        headers:{'Content-Type':'application/json','x-goog-api-key':key},
        body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],
-                            generationConfig:{responseMimeType:'application/json',maxOutputTokens:256}})},
+                            generationConfig:{responseMimeType:'application/json',maxOutputTokens:256,
+                              responseSchema:{type:'OBJECT',required:['opening','closing'],
+                                properties:{opening:{type:'STRING'},closing:{type:'STRING'}}}}})},
     );
-  } catch {
+  } catch (error) {
+    console.warn('public_tone_upstream', error?.name === 'TimeoutError' ? 'timeout' : 'transport');
     return fallback('provider_unavailable');
   }
-  if (!response.ok) return fallback(response.status === 429 ? 'provider_limit' : 'provider_unavailable');
+  if (!response.ok) {
+    console.warn('public_tone_upstream', response.status);
+    return fallback(response.status === 429 ? 'provider_limit' : 'provider_unavailable');
+  }
 
   let suggestion;
   try {
@@ -93,7 +110,7 @@ export async function auditReplyTone(request, env, voices, now = new Date(), out
   } catch {
     return fallback('invalid_output');
   }
-  if (!toneValid(option,suggestion)) return fallback('invalid_output');
+  if (!toneValid(suggestion)) return fallback('invalid_output');
   const {opening,closing} = suggestion;
   try {
     await env.DB.prepare('INSERT OR IGNORE INTO public_tone_cache(cache_key,opening,closing) VALUES(?,?,?)')

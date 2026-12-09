@@ -343,8 +343,9 @@
         headers:{'Content-Type':'application/json'},body:JSON.stringify({voice})});
       if (!response.ok) return fallback('provider_unavailable');
       const result=await response.json();
-      if (result.voice!==voice || !opening.includes(result.opening) || !closing.includes(result.closing) ||
-          !['gemini','gemini_cache','local_fallback'].includes(result.source)) return fallback('invalid_output');
+      if (result.voice!==voice || !['gemini','gemini_cache','local_fallback'].includes(result.source) ||
+          ![result.opening,result.closing].every(line=>typeof line==='string' && line.length>=6 &&
+            line.length<=72 && line.endsWith('。') && !/[\r\n]/.test(line))) return fallback('invalid_output');
       return {voice,opening:result.opening,closing:result.closing,source:result.source,reason:result.reason||null};
     } catch {
       return fallback('provider_unavailable');
