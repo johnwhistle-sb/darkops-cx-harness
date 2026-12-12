@@ -26,9 +26,9 @@
       </div>
     </div>
     <nav class="worknav" aria-label="업무 영역" data-i18n-aria="nav.label" hidden>
-      <button id="navInbox" type="button" aria-controls="inboxPanel" data-i18n="nav.inbox">우선순위 작업함</button>
-      <button id="navIntake" type="button" aria-controls="intakePanel" data-i18n="nav.intake">문의 및 공지 입력</button>
-      <button id="navLibrary" type="button" aria-controls="libraryPanel" data-i18n="nav.library">문서와 검토 이력</button>
+      <button id="navInbox" type="button" aria-controls="inboxPanel" data-i18n="nav.tab.inbox">작업함</button>
+      <button id="navIntake" type="button" aria-controls="intakePanel" data-i18n="nav.tab.intake">문의 입력</button>
+      <button id="navLibrary" type="button" aria-controls="libraryPanel" data-i18n="nav.tab.library">문서/이력</button>
     </nav>
     <div class="session">
       <p class="session-item session-state">
@@ -38,7 +38,7 @@
         <span id="sessionRole" class="session-value">—</span>
       </p>
       <details id="sessionHelp" class="session-help" hidden>
-        <summary data-i18n="session.help">저장과 전달 안내</summary>
+        <summary><span class="help-long" data-i18n="session.help">저장과 전달 안내</span><span class="help-short" data-i18n="session.help.short">저장 안내</span></summary>
         <ul class="session-help-body">
           <li id="sessionHelpSave"></li>
           <li data-i18n="session.help.source">공개 원문은 이 화면에서 수정되지 않습니다. ‘적용’은 이 데스크의 내부 안내에만 반영됩니다.</li>
@@ -74,7 +74,7 @@
   <section id="inboxPanel" class="workbench" aria-labelledby="queueTitle" hidden>
     <div id="paneSwitch" class="seg-tabs pane-switch" role="group" aria-label="작업 영역 보기" data-i18n-aria="pane.label">
       <button type="button" data-pane-view="queue" aria-controls="queuePane" aria-pressed="true" data-i18n="pane.queue">목록</button>
-      <button type="button" data-pane-view="detail" aria-controls="detailPane" aria-pressed="false" data-i18n="pane.detail">작업</button>
+      <button type="button" data-pane-view="detail" aria-controls="detailPane" aria-pressed="false" data-i18n="pane.review">원문 검토</button>
       <button type="button" data-pane-view="action" aria-controls="actionPane" aria-pressed="false">조치</button>
     </div>
     <div id="wbGrid" class="wb-grid" data-view="queue">
@@ -91,8 +91,14 @@
           <button type="button" data-filter="P2" aria-pressed="false"></button>
           <button type="button" data-filter="done" aria-pressed="false"></button>
         </div>
+        <div id="queueSearchBox" class="queue-search" role="search" hidden>
+          <label class="visually-hidden" for="queueSearch" data-i18n="wb.search.label">작업 검색</label>
+          <input id="queueSearch" name="queueSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="80" aria-controls="queue" aria-describedby="queueSearchStatus" placeholder="제목, 서비스, 문서·검토 번호" data-i18n-placeholder="wb.search.placeholder">
+        </div>
+        <p id="queueSearchStatus" class="wb-status" role="status" aria-live="polite"></p>
         <p id="wbStatus" class="wb-status" role="status" aria-live="polite"></p>
         <div id="queue" class="queue-list" role="group" aria-labelledby="queueTitle"></div>
+        <p class="hint open-hint" data-i18n="wb.openHint">건을 누르면 원문 검토 화면이 열립니다.</p>
         <p class="hint kbd-hint" data-i18n="wb.keys">↑/↓ 이동, E 전체 근거 펼치기, C 허용된 초안 복사</p>
       </section>
 
@@ -369,16 +375,22 @@
             </div>
           </section>
         </div>
+        <div id="stepBar" class="step-bar" hidden>
+          <button id="toAction" type="button" class="primary" aria-controls="actionPane">다음: 판정하기</button>
+        </div>
       </section>
 
       <div id="splitAction" class="pane-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="actionPane" aria-label="오른쪽 패널 너비 조절" data-i18n-aria="pane.resizeAction" data-split="action"></div>
 
       <aside id="actionPane" class="wb-col wb-action" aria-labelledby="actionTitle">
+        <button id="actionBack" type="button" class="subtle compact wb-back" aria-controls="detailPane" data-i18n="wb.backReview">← 원문 검토</button>
         <h2 id="actionTitle" class="col-title" tabindex="-1" data-i18n="wb.actions">결정과 조치</h2>
+        <p id="actionContext" class="row-meta narrow-only" hidden></p>
         <p id="actionEmpty" class="hint" data-i18n="wb.empty.action">선택한 건의 결정 질문과 허용된 조치가 여기에 표시됩니다.</p>
 
         <section id="auditAction" class="audit-action" aria-labelledby="auditStepTitle" hidden>
           <h3 id="auditStepTitle" tabindex="-1"></h3>
+          <p id="auditGuide" class="next-step" hidden><span class="next-step-label" data-i18n="guide.label">지금 할 일</span><span id="auditGuideText"></span></p>
           <p id="auditJudgeLine" class="audit-judge-line"></p>
           <button id="auditScan" type="button" class="primary" data-i18n="audit.scan">문서 비교 시작</button>
           <form id="auditForm" class="stack" aria-labelledby="auditStepTitle" hidden>
@@ -595,6 +607,7 @@
         </div>
 
         <button id="nextItem" type="button" class="subtle next-item" hidden data-i18n="wb.next">다음 건 열기</button>
+        <button id="actionToQueue" type="button" class="subtle next-item narrow-only" aria-controls="queuePane" data-i18n="wb.toQueue">목록으로 돌아가기</button>
       </aside>
 
     </div>
@@ -611,9 +624,9 @@
           <option value="ticket" data-i18n="cs.inputType.ticket">고객 문의 티켓</option>
           <option value="pr_diff" data-i18n="cs.inputType.prDiff">공지와 FAQ 변경 비교 (PR diff)</option>
         </select>
-        <p id="inputTypeHint" class="hint" data-i18n="cs.inputType.hint">고객 문의는 받은 문의 본문을 붙여 넣습니다. 공지와 FAQ 변경 비교는 변경 전 줄을 '-', 변경 후 줄을 '+'로 표시한 diff를 붙여 넣습니다.</p>
+        <p id="inputTypeHint" class="hint">받은 문의 본문을 그대로 붙여 넣습니다.</p>
       </div>
-      <div class="field">
+      <div class="field intake-preset">
         <label for="preset" data-i18n="cs.preset.label">예시 사례 불러오기</label>
         <select id="preset" name="preset">
           <option value="" data-i18n="cs.preset.none">직접 입력</option>
@@ -656,6 +669,12 @@
   <section id="libraryPanel" class="panel library" aria-labelledby="libraryTitle" hidden>
     <header class="panel-head">
       <h2 id="libraryTitle" tabindex="-1" data-i18n="nav.library">문서와 검토 이력</h2>
+      <div id="libQuickNav" class="lib-quick" role="group" aria-label="이 화면 안에서 이동" data-i18n-aria="lib.quick.aria" hidden>
+        <button id="libQuickDocs" type="button" class="compact" aria-controls="kbPanel" data-i18n="lib.quick.docs" hidden>근거 문서</button>
+        <button id="libQuickMemory" type="button" class="compact" aria-controls="policyMemoryBlock" data-i18n="lib.quick.memory" hidden>정책 기억</button>
+        <button id="libQuickHistory" type="button" class="compact" aria-controls="evalBlock" data-i18n="lib.quick.history" hidden>검토 이력</button>
+        <button id="libQuickEval" type="button" class="compact" aria-controls="engPanel" data-i18n="liveEval" hidden>실시간 Eval</button>
+      </div>
     </header>
 
     <details class="kpi disclose">
@@ -721,6 +740,10 @@
       </form>
       <p id="searchStatus" class="feedback" role="status" aria-live="polite"></p>
       <div id="docs" class="record-list" role="group" aria-label="검색 결과" data-i18n-aria="kb.results.aria"></div>
+      <div id="libPagerBar" class="lib-pager" hidden>
+        <button id="libPagerToggle" type="button" class="compact" aria-controls="docs" aria-expanded="false" hidden></button>
+        <button id="libPagerReset" type="button" class="subtle compact" data-i18n="lib.pager.reset" hidden>검색 조건 초기화</button>
+      </div>
     </section>
 
     <details id="policyMemoryBlock" class="disclose lib-disclose" hidden>

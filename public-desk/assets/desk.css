@@ -887,6 +887,117 @@ body[data-pane='inbox'] main { display: flex; flex-direction: column; overflow: 
   .wb-detail { padding: 16px 24px 28px; }
 }
 
+/* ---- Usability pass: tabs that always fit, a compact narrow header, queue rows that say what opening them does,
+   queue search, and one visible next step per pane. Layout and type only; no behaviour lives here. ---- */
+
+/* Tabs carry short names and share the row. They never scroll sideways; a label that still cannot fit is cut with an
+   ellipsis instead of widening the page. */
+.worknav { overflow: hidden; }
+.worknav button { display: block; flex: 1 1 auto; min-width: 0; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worknav button[aria-current='page'] { font-weight: 600; }
+.help-short { display: none; }
+
+/* Queue rows: bordered so each reads as one thing to open, closed by a state line and the action opening it performs. */
+.queue-list { gap: 4px; }
+.queue-row { gap: 3px; padding: 8px 10px; background: var(--card); border-color: var(--line); border-left: 3px solid var(--line-strong); }
+.queue-row[aria-current='true'],
+.queue-row[aria-current='true']:hover:not(:disabled) { background: var(--sunk); border-color: var(--control-line); border-left-color: var(--accent); }
+.qr-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; justify-self: stretch; gap: 2px 10px; min-width: 0; margin-top: 2px; font-size: 0.75rem; line-height: 1.4; }
+.qr-state { min-width: 0; color: var(--ink-2); font-weight: 500; }
+.qr-state:empty { display: none; }
+.qr-action { flex: none; margin-left: auto; color: var(--ink); font-weight: 700; text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
+.qr-action::after { display: inline-block; margin-left: 4px; text-decoration: none; content: '\203A'; content: '\203A' / ''; }
+.queue-row[data-prio='done'] .qr-action { color: var(--ink-2); font-weight: 600; }
+
+/* Queue search and its no-match state. */
+.queue-search { margin-bottom: 6px; }
+.queue-search input { font-size: 0.875rem; }
+.queue-none { display: grid; justify-items: start; gap: 8px; }
+.queue-none p { overflow-wrap: anywhere; }
+
+/* One hint under the list: keyboard shortcuts where there is a keyboard and three panes, a plain tap hint otherwise. */
+.open-hint { display: none; margin-top: 10px; }
+
+/* Detail head: priority as a small line above, then the title on a full-width line so it never wraps in a sliver. */
+.detail-title-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 2px; }
+.detail-title { max-width: 46rem; font-size: 1.125rem; line-height: 1.4; text-wrap: balance; }
+.detail-head { margin-bottom: 12px; }
+.wb-action > .col-title { color: var(--ink-2); font-size: 0.8125rem; font-weight: 600; }
+.audit-action > h3 { font-size: 1.0625rem; }
+
+/* What to do now: the one instruction of the right pane, in the same left-ruled card as the case decision question. */
+.next-step { display: grid; gap: 2px; padding: 8px 10px; background: var(--card); border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: var(--radius); color: var(--ink); font-size: 0.875rem; font-weight: 500; line-height: 1.5; }
+.next-step-label { color: var(--ink-3); font-size: 0.75rem; font-weight: 700; }
+
+/* The in-flow jump is replaced by the step bar that closes the reading pane; its element and handler are unchanged. */
+.audit-jump { display: none; }
+.step-bar { display: none; }
+
+@media (min-width: 64rem) {
+  .narrow-only { display: none; }
+  .detail-title { font-size: 1.25rem; }
+  .wb-queue { padding: 12px 10px 14px; }
+  .wb-action { padding: 14px 14px 20px; }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .kbd-hint { display: none; }
+}
+
+@media (pointer: coarse) {
+  /* iOS zooms into a focused field below 16px. */
+  .queue-search input, .session select { font-size: 1rem; }
+}
+
+@media not all and (min-width: 64rem) {
+  /* Header in three tight rows: name and language; connection, help and the practice view; then the three tabs.
+     The session block's children are placed straight on the title bar's grid. */
+  .titlebar { position: relative; display: grid; grid-template-columns: auto auto minmax(0, auto); align-items: center; gap: 4px 8px; padding: 6px 12px 8px; }
+  /* The name takes what the first two columns leave and never sets their width. */
+  .brand { grid-column: 1 / span 2; grid-row: 1; width: 0; min-width: 100%; }
+  .brand h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session { display: contents; }
+  .session-item:last-child { grid-column: 3; grid-row: 1; justify-self: end; }
+  .session-state { grid-column: 1; grid-row: 2; flex-wrap: wrap; gap: 2px 8px; justify-self: start; }
+  .session-help { grid-column: 2; grid-row: 2; justify-self: end; }
+  .session-help[open] { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; }
+  #viewAsItem { grid-column: 3; grid-row: 2; justify-self: end; }
+  /* The practice view is named by its own select, so the role text beside the connection state is not repeated. */
+  .session:has(#viewAsItem:not([hidden])) #sessionRole { display: none; }
+  .session-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .session select { min-height: 40px; max-width: 100%; padding: 2px 8px; text-overflow: ellipsis; }
+  .session-help > summary { display: flex; align-items: center; min-height: 40px; white-space: nowrap; }
+  .help-long { display: none; }
+  .help-short { display: inline; }
+  .worknav { grid-column: 1 / -1; }
+  .worknav button { flex: 1 1 0; min-height: 44px; padding-inline: 4px; font-size: 0.875rem; }
+
+  /* The pane switch reads as three numbered steps: list, source review, decision. */
+  .pane-switch.seg-tabs { gap: 4px; padding: 4px 8px; counter-reset: pane; }
+  .pane-switch > button { min-height: 44px; padding-inline: 4px; counter-increment: pane; }
+  .pane-switch > button::before { display: inline-grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--raise-2); color: var(--ink-2); font-family: var(--mono); font-size: 0.6875rem; font-weight: 600; content: counter(pane); }
+  .pane-switch > button[aria-pressed='true']::before { background: var(--accent); color: var(--accent-ink); }
+
+  .wb-queue { padding: 12px; }
+  .col-head h2 { font-size: 1rem; }
+  .queue-filters { gap: 6px; margin-bottom: 8px; }
+  .queue-filters button { min-height: 44px; }
+  .queue-list { gap: 6px; }
+  .queue-row { gap: 4px; min-height: 72px; padding: 12px; }
+  .qr-title { font-size: 0.9375rem; }
+  .qr-meta, .qr-foot { font-size: 0.8125rem; }
+  .qr-action { font-size: 0.875rem; }
+  .kbd-hint { display: none; }
+  .open-hint { display: block; }
+  .queue-list:not(:has(.queue-row)) ~ .open-hint { display: none; }
+  .wb-back { min-height: 44px; }
+
+  /* The reading pane ends with the way on; the bar stays in view while the pane scrolls. */
+  .step-bar { display: block; position: sticky; bottom: 0; z-index: 2; margin: 12px -12px -12px; padding: 8px 12px; background: var(--panel); border-top: 1px solid var(--divider); }
+  .step-bar > button { width: 100%; min-height: 48px; font-size: 0.9375rem; font-weight: 600; }
+  .next-item { min-height: 48px; }
+}
+
 /* Intake: the inquiry / notice-comparison mode is always visible above the text. */
 .intake-form { max-width: 48rem; }
 .intake-mode { padding: 8px 10px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); }
@@ -915,6 +1026,43 @@ body[data-pane='inbox'] main { display: flex; flex-direction: column; overflow: 
 .disclose .lib-section { padding: 0; border: 0; background: transparent; }
 .disclose .lib-section + .lib-section,
 .disclose .audit-trace + .lib-section { padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* Library shortcuts beside the title (libQuick*) and the folded result list (libPager*). Outline buttons only, so the
+   page keeps its single accent action. A shortcut is shown only while its section is on the page for this view. */
+.lib-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.lib-quick > button,
+.lib-pager > button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.lib-quick > button { font-weight: 600; }
+.lib-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; }
+#libPagerToggle[aria-expanded]::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+#libPagerToggle[aria-expanded='true']::after { transform: translateY(1px) rotate(225deg); }
+#kbPanel, #policyMemoryBlock, #auditSummaryBlock, #auditTraceBlock, #engPanel { scroll-margin-top: 8px; }
+
+/* Typed and chosen text in the intake and library forms is 16px, so a phone does not zoom the page on focus. */
+#intakePanel :is(input[type='text'], select),
+#libraryPanel :is(input[type='search'], select) { font-size: 1rem; line-height: 1.4; }
+#intakePanel textarea { font-size: 1rem; }
+
+/* Intake on a narrow screen: tighter spacing and a short text field that grows with its content, so the request
+   button is in the first view. Nothing is removed; the optional scope stays in its own folded row. */
+@media (max-width: 37.4375rem) {
+  #intakePanel { padding-top: 8px; }
+  #intakePanel > .panel-head { margin-bottom: 4px; }
+  .intake-form { gap: 8px; }
+  .intake-mode { padding: 6px 10px; }
+  #caseText { height: 6rem; min-height: 6rem; max-height: 60vh; }
+}
+@supports (field-sizing: content) {
+  @media (max-width: 37.4375rem) { #caseText { height: auto; field-sizing: content; } }
+}
 
 .policy-memory { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .policy-memory li { min-width: 0; padding: 8px 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -1533,6 +1681,39 @@ mark.term-mark { padding: 0; background: transparent; color: inherit; outline: 1
   .audit-sum td:nth-child(even) { border-left: 1px solid var(--line); }
   .audit-sum td:nth-child(-n+2) { border-top: 0; }
   .audit-sum td::before { display: block; color: var(--ink-3); font-size: .6875rem; font-weight: 600; content: attr(data-label); content: attr(data-label) / ''; }
+}
+
+/* Summary regrouped at every width: the three facts a decision rests on (key cause, common provision, reference rule)
+   come first, the cause carrying the accent rule; service, document number and status follow as one quieter strip.
+   Each cell shows its own label, the header row stays for assistive technology, and the table roles are set in the
+   markup, so only the visual order changes. */
+.audit-sum, .audit-sum tbody { display: block; }
+.audit-sum { border-color: var(--line-strong); }
+.audit-sum thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.audit-sum tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.audit-sum td[data-col] { display: block; min-width: 0; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); }
+.audit-sum td[data-col]::before { display: block; margin-bottom: 1px; color: var(--ink-3); font-size: .6875rem; font-weight: 600; content: attr(data-label); content: attr(data-label) / ''; }
+.audit-sum td[data-col='cause'] { order: 1; grid-column: span 2; border-top: 0; border-left: 3px solid var(--accent); }
+.audit-sum td[data-col='cause'] .sum-main { font-size: .9375rem; font-weight: 700; line-height: 1.4; }
+.audit-sum td[data-col='cause'] .sum-note { color: var(--ink-2); font-weight: 600; }
+.audit-sum td[data-col='common'] { order: 2; grid-column: span 2; border-top: 0; border-left: 1px solid var(--line); }
+.audit-sum td[data-col='ref'] { order: 3; grid-column: span 2; border-top: 0; border-left: 1px solid var(--line); }
+.audit-sum td[data-col='state'],
+.audit-sum td[data-col='service'],
+.audit-sum td[data-col='doc'] { grid-column: span 2; padding-block: 5px; background: var(--bg); }
+.audit-sum td[data-col='state'] { order: 4; }
+.audit-sum td[data-col='service'] { order: 5; }
+.audit-sum td[data-col='doc'] { order: 6; }
+.audit-sum td[data-col='service'] .sum-main,
+.audit-sum td[data-col='doc'] .sum-main { color: var(--ink-2); font-weight: 500; }
+@container (max-width: 40rem) {
+  .audit-sum td[data-col='cause'] { grid-column: span 6; }
+  .audit-sum td[data-col='common'] { grid-column: span 3; border-top: 1px solid var(--line); border-left: 0; }
+  .audit-sum td[data-col='ref'] { grid-column: span 3; border-top: 1px solid var(--line); }
+  .audit-sum td[data-col='state'] { grid-column: span 6; }
+  .audit-sum td[data-col='service'],
+  .audit-sum td[data-col='doc'] { grid-column: span 3; }
+  .audit-sum td[data-col='doc'] { border-left: 1px solid var(--line); }
 }
 
 /* The change a revision makes to its target edition: target, then added, removed or replaced wording. */

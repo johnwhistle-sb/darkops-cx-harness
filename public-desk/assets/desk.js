@@ -22,6 +22,8 @@
     auditPreview:null, previewSeq:0,
     // Workbench: the server's ordered projection, the open item, the narrow-screen view and per-item reason drafts.
     wb:null, wbError:'', wbVersion:0, filter:'all', current:null, view:'queue', reasons:new Map(), reasonCarry:null,
+    // Queue search text, typed in this browser only. It narrows the listed rows together with the state filter.
+    query:'',
     receiptShown:null, receiptBusy:false, decideBusy:false, intake:null, intakeVersion:0, viewAs:'',
     // Centre view of an open case: 'reply' (inquiry and customer draft) or 'internal' (internal note and memo). UI only.
     caseView:'reply',
@@ -488,10 +490,36 @@
   const validItem = item => item && typeof item === 'object' && ['case','audit'].includes(item.kind) && plain(item.key) && plain(item.id);
   const wbItems = () => list(state.wb?.items);
   const currentItem = () => state.current ? wbItems().find(item => item.key === state.current.key) || null : null;
-  function visibleItems() {
+  function filteredItems() {
     const f = state.filter;
     return wbItems().filter(item => f === 'done' ? item.completed === true :
       item.completed !== true && (f === 'all' || priorityOf(item) === f));
+  }
+  // Queue search: every typed word must appear in what the row already shows or names (title, service, language, state,
+  // priority) or in its document and review numbers. Raw inquiry text is never searched. Nothing is sent to a server.
+  const queryTerms = () => squash(state.query).toLowerCase().split(' ').map(term => term.replace(/^#/,'')).filter(Boolean);
+  function searchText(item) {
+    const snap = item.kind === 'audit' && plain(state.audit?.snapshot?.id) === plain(item.id) ? state.audit.snapshot : null;
+    return [itemTitle(item),item.service,item.lang,item.id,item.review_id,item.article_id,snap?.article_id,snap?.service,
+      stateLabel(item),priorityOf(item)].map(plain).filter(Boolean).join(' ').toLowerCase();
+  }
+  // The listed rows: the state filter and the search together. Arrow-key moves, the next item and the automatic
+  // advance all read this one list, so they stay inside what the reader sees.
+  function visibleItems() {
+    const terms = queryTerms(), rows = filteredItems();
+    if (!terms.length) return rows;
+    return rows.filter(item => { const hay = searchText(item); return terms.every(term => hay.includes(term)); });
+  }
+  // The search field is offered once there is more than one item to tell apart. It never disappears while it holds
+  // text or the caret, so a list that shrinks to one row cannot take the field away from someone typing.
+  function syncQueueSearch() {
+    const usable = state.online && !observer() && Boolean(state.wb);
+    hidden('queueSearchBox',!usable || !(wbItems().length > 1 || state.query !== '' || document.activeElement === $('queueSearch')));
+  }
+  function clearQueueSearch(all) {
+    state.query = ''; $('queueSearch').value = '';
+    if (all) state.filter = 'all';
+    text('wbStatus',''); renderQueue();
   }
   function filterCounts() {
     const counts = state.wb?.counts || {}, open = wbItems().filter(item => item.completed !== true);
@@ -523,10 +551,15 @@
     if (item.key === state.current?.key) button.setAttribute('aria-current','true');
     const head = make('span',undefined,'qr-head');
     head.append(prioBadge(item,false),make('span',itemTitle(item),'qr-title'));
-    // Three elements only: priority, the short issue, service and language. Type, state and time are in the detail.
+    // Priority, the short issue, service and language, then one closing line: the row's current state and what
+    // opening it does, so a single row still reads as something to open. Type and time are in the detail.
     const meta = [plain(item.service),plain(item.lang)].filter(Boolean);
     button.append(head);
     if (meta.length) button.append(partsLine('span',meta,'qr-meta'));
+    const stale = item.needs_reanalysis === true, foot = make('span',undefined,'qr-foot');
+    foot.append(make('span',listText([stateLabel(item),stale ? t('wb.flag.reanalysis') : '']),'qr-state'),
+      make('span',t(item.completed === true ? 'wb.row.view' : stale ? 'wb.row.recheck' : 'wb.row.review'),'qr-action'));
+    button.append(foot);
     button.addEventListener('click',() => selectItem(item,{focus:true}));
     return button;
   }
@@ -537,15 +570,30 @@
       button.setAttribute('aria-pressed',String(f === state.filter));
       button.replaceChildren(make('span',t('wb.filter.'+f)),make('span',String(counts[f] ?? 0),'num'));
     }
-    const container = $('queue');
-    if (observer() || !state.online) { container.replaceChildren(); return; }
+    const container = $('queue'), searching = queryTerms().length > 0;
+    syncQueueSearch();
+    if (observer() || !state.online) { container.replaceChildren(); setLive('queueSearchStatus',''); return; }
     if (!state.wb) {
       container.replaceChildren(make('p',state.wbError ? t('wb.loadFailed',state.wbError) : t('working'),state.wbError ? 'signal' : 'muted'));
+      setLive('queueSearchStatus','');
       return;
     }
     const rows = visibleItems();
+    setLive('queueSearchStatus',searching && rows.length ? t('wb.search.count',rows.length,filteredItems().length) : '');
     const emptyKey = state.filter === 'done' ? 'wb.empty.done' : state.filter === 'all' ? 'wb.empty.open' : 'wb.empty.filter';
-    container.replaceChildren(...(rows.length ? rows.map(queueRow) : [make('p',t(emptyKey),'muted empty-state')]));
+    if (rows.length) container.replaceChildren(...rows.map(queueRow));
+    else if (searching) {
+      // No match: the typed text stays in the field, and one button clears the search and the state filter together.
+      const none = make('div',undefined,'empty-state queue-none'), both = state.filter !== 'all';
+      const reset = make('button',t(both ? 'wb.search.resetAll' : 'wb.search.reset'),'compact'); reset.type = 'button'; reset.id = 'queueSearchReset';
+      reset.addEventListener('click',() => {
+        clearQueueSearch(true);
+        ($('queueSearchBox').hidden ? document.querySelector('#queue .queue-row') || $('queueTitle') : $('queueSearch')).focus();
+      });
+      const line = make('p',t('wb.search.none',squash(state.query))); line.setAttribute('role','status');
+      none.append(line,reset);
+      container.replaceChildren(none);
+    } else container.replaceChildren(make('p',t(emptyKey),'muted empty-state'));
     if (state.wbError) container.prepend(make('p',t('wb.loadFailed',state.wbError),'signal'));
     renderNext();
   }
@@ -567,6 +615,18 @@
       button.setAttribute('aria-pressed',String(button.dataset.paneView === state.view));
       if (button.dataset.paneView === 'action') button.textContent = t(kind === 'case' ? 'pane.customer' : kind === 'audit' ? 'pane.decide' : 'pane.action');
     }
+    // Narrow screens end the reading pane with one button to the right pane. It only changes the visible pane.
+    hidden('stepBar',!state.current || observer());
+    text('toAction',t(kind === 'audit' ? 'step.toDecide' : 'step.toAction'));
+  }
+  // Pane moves used by the narrow-screen step buttons: the open item, typed text and form choices are untouched.
+  function goPane(view) {
+    state.view = view; applyView();
+    const pane = $(({queue:'queuePane',detail:'detailPane',action:'actionPane'})[view]);
+    if (view !== 'queue') pane.scrollTop = 0;
+    const target = view === 'queue' ? document.querySelector('#queue .queue-row[aria-current="true"]') || $('queueTitle') :
+      view === 'detail' ? $('detailTitle') : state.current?.kind === 'audit' && !$('auditAction').hidden ? $('auditStepTitle') : $('actionTitle');
+    target.focus({preventScroll:view !== 'queue'});
   }
   // ---- Pane widths. Two separators set the queue and right-pane widths through grid variables; the centre takes the
   // rest and never drops below centreMin. Only these two numbers are kept in localStorage. ----
@@ -816,6 +876,9 @@
     const kind = cur?.kind;
     const title = !cur ? '' : kind === 'audit' ? itemTitle(item || {kind:'audit'}) : state.result ? caseTitle(state.result) : item ? itemTitle(item) : '';
     text('detailTitle',title);
+    // The narrow action screen names the selected item by its safe list title only; nothing is kept when none is open.
+    const context = item && !observer() ? itemTitle(item) : '';
+    text('actionContext',context); hidden('actionContext',!context);
     const badge = $('detailPriority');
     if (item && (priorityOf(item) || item.completed === true)) badge.replaceWith(Object.assign(prioBadge(item,true),{id:'detailPriority'}));
     else { badge.textContent = ''; }
@@ -1220,9 +1283,94 @@
           (!query||[d.title,d.article_id,d.tenant,d.url].join(' ').normalize('NFKC').toLocaleLowerCase().includes(query))).slice(0,40);
       }
       if(v!==state.searchVersion)return;
-      state.docs=items;state.docsQuery=q;renderSources($('docs'),items,'noResults');
-      text('searchStatus',items.length===40?t('limitHint',40):t('showing',items.length));
-    }catch(e){if(v===state.searchVersion){state.docs=[];$('docs').replaceChildren();text('searchStatus',e.message);}}
+      // A new query or filter starts folded again; re-reading the same search keeps the reader's choice.
+      const sig=[q,service,lang,docType,drift,stale].join('\u0001');
+      if(sig!==libDocsSig){libDocsSig=sig;libDocsAll=false;}
+      state.docs=items;state.docsQuery=q;renderLibDocs();
+    }catch(e){if(v===state.searchVersion){state.docs=[];$('docs').replaceChildren();libPagerSync();text('searchStatus',e.message);}}
+  }
+  // Library and intake presentation helpers (libQuick*, libPager*). They only show, fold and scroll what the page
+  // already holds: no request body, permission, record or log is changed here.
+  // Results: the first rows are listed and the rest open on request, so the review history below stays in reach.
+  const LIB_PAGE = 8;
+  let libDocsAll = false, libDocsSig = '';
+  const libFiltered = () => Boolean($('query').value.trim() || ['kbService','kbLocale','docType'].some(id => $(id).value) ||
+    $('driftOnly').checked || $('staleOnly').checked);
+  function libPagerSync() {
+    const extra = list(state.docs).length-LIB_PAGE, all = libDocsAll && extra>0, reset = libFiltered();
+    hidden('libPagerToggle',extra<=0);hidden('libPagerReset',!reset);hidden('libPagerBar',extra<=0 && !reset);
+    $('libPagerToggle').setAttribute('aria-expanded',String(all));
+    text('libPagerToggle',extra>0 ? (all ? t('lib.pager.less',LIB_PAGE) : t('lib.pager.more',extra)) : '');
+    return extra>0 && !all;
+  }
+  function renderLibDocs() {
+    const items = list(state.docs), folded = libPagerSync();
+    renderSources($('docs'),folded ? items.slice(0,LIB_PAGE) : items,'noResults');
+    text('searchStatus',folded ? t(items.length===40 ? 'lib.pager.statusMax' : 'lib.pager.status',items.length,LIB_PAGE) :
+      items.length===40 ? t('limitHint',40) : t('showing',items.length));
+  }
+  // Shortcuts beside the library title. Each one follows the hidden flag the page already sets on its section, so a
+  // shared read-only view or a role without the section never gets a shortcut to it. Policy memory also needs the
+  // role that may read it, because the block itself only shows a no-permission note otherwise.
+  const libQuickTargets = {
+    libQuickDocs:()=>$('kbPanel'),
+    libQuickMemory:()=>policyAllowed() ? $('policyMemoryBlock') : null,
+    libQuickHistory:()=>[$('auditSummaryBlock'),$('auditTraceBlock')].find(node=>!node.hidden) || null,
+    libQuickEval:()=>$('engPanel')};
+  function libQuickSync() {
+    let shown = 0;
+    for(const [id,pick] of Object.entries(libQuickTargets)){
+      const node = pick(), ok = Boolean(node) && !node.hidden;
+      hidden(id,!ok);if(ok)shown++;
+    }
+    // A single destination sits right under the title already, so the row appears only when there is a choice.
+    hidden('libQuickNav',shown<2);
+  }
+  // Opens only the fold that contains the section (the same toggle a reader would use), then scrolls and moves focus
+  // to its heading or summary. The pane, practice view, search and open document stay as they are.
+  function libQuickGo(id) {
+    const node = libQuickTargets[id]?.();
+    if(!node || node.hidden || $('libraryPanel').hidden){libQuickSync();return;}
+    const fold = node.parentElement.closest('details') || (node.matches('details') ? node : null);
+    if(fold && !fold.open)fold.open = true;
+    const target = (node.matches('details') ? node.querySelector('summary') : node.querySelector('h3')) || node;
+    if(!target.matches('summary') && !target.hasAttribute('tabindex'))target.tabIndex = -1;
+    node.scrollIntoView({block:'start'});target.focus({preventScroll:true});
+  }
+  // Intake: only the paste hint of the selected input mode is shown. On a narrow screen the text field starts short;
+  // where the browser cannot size it from its content, it is grown here up to the same limit as the style sheet.
+  function intakeHintSync() {
+    text('inputTypeHint',t($('inputType').value==='pr_diff' ? 'cs.inputType.hint.prDiff' : 'cs.inputType.hint.ticket'));
+  }
+  function intakeGrow() {
+    const area = $('caseText');
+    if(!window.matchMedia('(max-width: 37.4375rem)').matches || window.CSS?.supports?.('field-sizing','content'))return;
+    area.style.height = '';
+    if(area.scrollHeight>area.clientHeight)area.style.height = Math.min(area.scrollHeight+2,Math.round(window.innerHeight*.6))+'px';
+  }
+  function bindLibraryTools() {
+    for(const id of Object.keys(libQuickTargets))$(id).addEventListener('click',()=>libQuickGo(id));
+    const watch = new MutationObserver(libQuickSync);
+    for(const id of ['kbPanel','policyMemoryBlock','auditSummaryBlock','auditTraceBlock','engPanel'])
+      watch.observe($(id),{attributes:true,attributeFilter:['hidden']});
+    $('libPagerToggle').addEventListener('click',()=>{
+      libDocsAll = !libDocsAll;renderLibDocs();
+      // Opening continues at the first newly listed row; folding keeps the button itself in view.
+      if(libDocsAll)$('docs').children[LIB_PAGE]?.focus();
+      else $('libPagerToggle').scrollIntoView({block:'nearest'});
+    });
+    $('libPagerReset').addEventListener('click',()=>{
+      $('query').value = '';for(const id of ['kbService','kbLocale','docType'])$(id).value = '';
+      $('driftOnly').checked = false;$('staleOnly').checked = false;
+      $('query').focus();search();
+    });
+    // Registered after the shared language and view handlers, so these run on the page they have just re-rendered.
+    $('uiLang').addEventListener('change',()=>{renderLibDocs();libQuickSync();intakeHintSync();});
+    $('viewAs').addEventListener('change',libQuickSync);
+    for(const type of ['input','change'])$('inputType').addEventListener(type,intakeHintSync);
+    $('preset').addEventListener('change',()=>{intakeHintSync();intakeGrow();});
+    for(const type of ['input','focus'])$('caseText').addEventListener(type,intakeGrow);
+    libQuickSync();intakeHintSync();
   }
   // Only the library query that listed the open document is outlined. No fixed word list is marked, and yellow stays
   // reserved for an audit excerpt that differs between editions.
@@ -2212,6 +2360,10 @@
     const replyOpen=status==='applied' && basis!=='JA';
     const reply=replyOpen && state.auditReply && state.auditReply.id===review.id ? state.auditReply.text : '';
     hidden('auditReplyBlock',!replyOpen);
+    // One plain line on what this view can do next. It only points at controls already on screen and does nothing itself.
+    const guideKey=!review ? 'guide.audit.scan' : formOpen ? 'guide.audit.decide' : reviewer && status==='revise' ? 'guide.audit.apply' :
+      replyOpen ? 'guide.audit.reply' : ['applied','keep','exception'].includes(status) ? 'guide.audit.closed' : status==='stale' ? '' : 'guide.audit.view';
+    text('auditGuideText',guideKey ? t(guideKey) : '');hidden('auditGuide',!guideKey);
     hidden('auditReplyLoad',Boolean(reply));$('auditReplyLoad').disabled=busy;
     hidden('auditReplyBox',!reply);$('auditReply').value=reply;
     // AI tone preview: offered only for a loaded approved reply. One made for another review or source version is dropped.
@@ -2726,6 +2878,26 @@
     for(const button of document.querySelectorAll('#queueFilters [data-filter]'))button.addEventListener('click',()=>{
       state.filter=button.dataset.filter;text('wbStatus','');renderQueue();
     });
+    // Queue search. Typing only re-lists rows; the field itself is never re-rendered, so the caret and an IME
+    // composition stay put. Enter opens the first listed row, ArrowDown moves to the list, Escape clears the text.
+    const queueSearch=$('queueSearch');
+    queueSearch.addEventListener('input',()=>{state.query=queueSearch.value;text('wbStatus','');renderQueue();});
+    queueSearch.addEventListener('blur',()=>requestAnimationFrame(syncQueueSearch));
+    queueSearch.addEventListener('keydown',ev=>{
+      if(ev.isComposing || ev.keyCode===229 || ev.altKey || ev.ctrlKey || ev.metaKey)return;
+      if(ev.key==='Escape' && queueSearch.value){ev.preventDefault();ev.stopPropagation();clearQueueSearch(false);}
+      else if(ev.key==='Enter'){
+        ev.preventDefault();
+        const first=visibleItems()[0];
+        if(first)selectItem(first,{focus:true});
+      } else if(ev.key==='ArrowDown'){
+        const row=document.querySelector('#queue .queue-row[aria-current="true"]') || document.querySelector('#queue .queue-row');
+        if(row){ev.preventDefault();ev.stopPropagation();row.focus();}
+      }
+    });
+    $('toAction').addEventListener('click',()=>goPane('action'));
+    $('actionBack').addEventListener('click',()=>goPane('detail'));
+    $('actionToQueue').addEventListener('click',()=>goPane('queue'));
     $('queueRefresh').addEventListener('click',()=>loadWorkbench());
     $('queueBack').addEventListener('click',()=>{
       state.view='queue';applyView();
@@ -2852,6 +3024,7 @@
     $('reject').addEventListener('click',e=>{e.preventDefault();decide('reject');});
     $('searchForm').addEventListener('submit',search);
     for(const id of ['kbService','kbLocale','docType','staleOnly','driftOnly'])$(id).addEventListener('change',()=>search());
+    bindLibraryTools();
     $('drawerClose').addEventListener('click',()=>$('drawer').close());
     $('drawer').addEventListener('close',()=>{state.drawerVersion++;state.drawer=null;state.drawerRef=null;state.drawerLocal=false;state.drawerReader=null;state.drawerMode='single';$('drawer').removeAttribute('data-compare');drawerOpener?.focus();});
     $('drawerCompareToggle').addEventListener('click',toggleDrawerCompare);

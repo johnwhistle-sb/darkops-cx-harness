@@ -1,4 +1,18 @@
-# ENSAPIA Dark-Ops CX 검증 하네스 · 최종 시연판
+# ENSAPIA Dark-Ops CX · 다국어 정책 검수 데스크
+
+[공개 작업함 열기](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/) · [배포 버전과 Git 커밋](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/release.json) · [변경 이력](CHANGELOG.md)
+
+## 공개 브라우저 시연
+
+공개 화면 소스는 [public-desk/](public-desk/)에 있다. 시연은 리블리 아일랜드 일본어판의 교환 기능 안내를 영어·번체 원문과 대조하는 건에서 시작한다. 검토를 보류하면 사유가 같은 브라우저에 저장된다. 검토 화면의 적용은 연습용 안내에만 반영된다.
+
+브라우저에서 바로 확인하려면 [보호자 결제](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=minor), [기기 변경](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=transfer), [IP 사용 범위](https://cx-faq-review-gachon.johnwhistle000.chatgpt.site/final/?case=rights) 중 하나를 연다. 다운로드한 공개 ZIP은 전체를 풀어 index.html을 연다. 기기 간 보기 전용 집계 공유와 서버의 선택적 말투 생성은 호스팅 환경에서 사용한다.
+
+GitHub의 공개 화면 릴리스는 `v2.2.0-rc.N` 태그에서 만든다. GitHub Actions가 테스트를 실행해 웹 자산 7개와 커밋을 담은 `release.json`을 공개 ZIP으로 묶고 SHA256SUMS를 발행한다. [배포·복구 절차](docs/release-operations.md)
+
+## Windows 검수 환경
+
+저장소 루트의 Flask 앱과 Windows 패키지는 [v1.1.2](https://github.com/johnwhistle-sb/darkops-cx-harness/releases/tag/v1.1.2) 계열이다. 아래 실행·역할·로컬 모델 안내는 이 환경에 적용된다. 최신 웹 작업함을 열 때는 위의 공개 시연 주소를 사용한다.
 
 작업자를 교체할 때는 [인수인계 절차와 검수서](docs/handover.md)에서 담당자별 목표와 증거 제출 방법을 확인한다.
 
