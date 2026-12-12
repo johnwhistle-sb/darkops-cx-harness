@@ -1,3 +1,4 @@
 *.db binary
 *.bat -text
 assets/demo-data.js text eol=lf
+public-desk/** -text

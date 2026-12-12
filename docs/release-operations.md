@@ -1,17 +1,17 @@
-# 비공개 소스의 버전을 공개 시연으로 배포하기
+# GitHub 버전과 공개 시연을 대조하는 방법
 
-소스의 기준은 [비공개 GitHub 저장소](https://github.com/johnwhistle-sb/darkops-cx-harness)다. `v1.0.0`은 이전 Windows ZIP을 복원한 기준 버전이며 커밋은 `93c49180c14b046869b392f38e4fed3dea8a6373`이다. 다음 순서는 `v1.1.1`을 예로 든다.
+소스의 기준은 [공개 GitHub 저장소](https://github.com/johnwhistle-sb/darkops-cx-harness)다. `v1.0.0`은 이전 Windows ZIP을 복원한 기준 버전이며 커밋은 `93c49180c14b046869b392f38e4fed3dea8a6373`이다. 다음 순서는 `v2.2.0-rc.9`을 예로 든다.
 
 ## 1. 태그와 릴리스 파일
 
-검토를 마친 커밋이 기본 브랜치에 올라간 뒤 해당 커밋에 새 `v*` 태그를 푸시한다. `.github/workflows/release.yml`은 비공개 저장소에서 Python·브라우저·배포 회귀를 실행하고, 태그가 가리키는 커밋 파일로 Windows ZIP, 공개 ZIP, `SHA256SUMS`를 만든다. 게시 작업은 비공개 상태와 태그 커밋을 재확인하고 세 파일을 검증한 후 GitHub Release를 게시한다. 기존 자산이 있으면 바이트가 일치하는지 검사한다. 원격 Actions 결과는 해당 태그의 실행 기록에서 확인한다. [릴리스 목록](https://github.com/johnwhistle-sb/darkops-cx-harness/releases) · [워크플로](../.github/workflows/release.yml)
+공개 작업함은 public-desk/에 있는 7개 파일로 구성된다. 검토가 끝난 커밋에 v2.2.0-rc.N 태그를 붙여 푸시하면 GitHub Actions가 공개용 패키지 테스트, JavaScript 구문 검사, 브라우저 시연 데이터 흐름 검증을 수행한다. 성공하면 커밋과 태그를 기록한 release.json을 더해 공개 ZIP과 SHA256SUMS를 사전 릴리스로 발행한다. GitHub Release와 Sites 배포는 각각의 단계다. Windows 실행본의 기준 태그는 v1.1.2다. [릴리스 목록](https://github.com/johnwhistle-sb/darkops-cx-harness/releases) · [워크플로](../.github/workflows/release.yml)
 
 ## 2. 공개 파일 반입
 
-PowerShell에서 비공개 소스 체크아웃을 연다. `$version`은 배포할 태그이고 `$assetDir`은 [해당 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases/tag/v1.1.1)의 `darkops-cx-v1.1.1-public.zip`과 `SHA256SUMS`를 내려받은 디렉터리다.
+PowerShell에서 GitHub 저장소의 로컬 체크아웃을 연다. `$version`은 배포할 태그이고 `$assetDir`은 [해당 릴리스](https://github.com/johnwhistle-sb/darkops-cx-harness/releases/tag/v2.2.0-rc.9)의 `darkops-cx-v2.2.0-rc.9-public.zip`과 `SHA256SUMS`를 내려받은 디렉터리다.
 
 ~~~powershell
-$version = 'v1.1.1'
+$version = 'v2.2.0-rc.9'
 git fetch origin --tags
 $commit = (git rev-parse --verify "refs/tags/${version}^{commit}").Trim()
 $assetDir = (Resolve-Path (Join-Path $env:USERPROFILE "Downloads\darkops-release\$version")).Path
@@ -41,9 +41,9 @@ if ($live.version -ne $version -or $live.commit -ne $commit) { throw '공개 버
 
 ### Worker 원본과 브라우저 전달 결과
 
-배포 시 공개 ZIP 8개 파일을 Worker의 응답 표에 담는다. 빌드 코드는 여기에 저장한 실제 UTF-8 내용으로 각 파일의 SHA-256을 계산해 /final/integrity.json을 만든다. 이 표에는 버전·전체 커밋·알고리즘·원본 8개 파일의 해시가 담긴다. 태그에서 독립적으로 확인한 커밋과 비공개 릴리스에서 받은 공개 ZIP을 기준으로 삼는다.
+배포 시 공개 ZIP 8개 파일을 Worker의 응답 표에 담는다. 빌드 코드는 여기에 저장한 실제 UTF-8 내용으로 각 파일의 SHA-256을 계산해 /final/integrity.json을 만든다. 이 표에는 버전·전체 커밋·알고리즘·원본 8개 파일의 해시가 담긴다. 태그에서 독립적으로 확인한 커밋과 해당 릴리스에서 받은 공개 ZIP을 기준으로 삼는다.
 
-비공개 소스 체크아웃 루트에서 다음 명령을 실행한다. 인증 정보 없이 공개 URL에 GET을 보낸다.
+GitHub 저장소의 로컬 체크아웃 루트에서 다음 명령을 실행한다. 인증 정보 없이 공개 URL에 GET을 보낸다.
 
 ~~~powershell
 python -B deployment/verify_public_release.py --archive $archive --version $version --commit $commit --origin $origin

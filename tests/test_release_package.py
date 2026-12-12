@@ -67,6 +67,58 @@ class ReleasePackageTests(unittest.TestCase):
             build(self.repo, "v1.1.0", other, out)
         self.assertFalse(out.exists())
 
+    def add_public_desk(self, files=PUBLIC_FILES):
+        for name in files:
+            path = self.repo / "public-desk" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(f"public desk {name}\r\n".encode())
+        (self.repo / "public-desk/notes.txt").write_text("excluded fixture", encoding="utf-8")
+        self.git("add", "public-desk")
+        self.git("commit", "-m", "Public client")
+        return self.git("rev-parse", "HEAD")
+
+    def test_public_rc_contains_only_versioned_web_blobs(self):
+        version = "v2.2.0-rc.9"
+        commit = self.add_public_desk()
+        self.git("tag", "-a", version, "-m", "Web fixture")
+        (self.repo / "public-desk/index.html").write_bytes(b"uncommitted working tree")
+        out = self.directory / "web"
+        result = build(self.repo, version, commit, out, public_desk=True)
+        name = f"darkops-cx-{version}-public.zip"
+        self.assertEqual({f.name for f in out.iterdir()}, {name, "SHA256SUMS"})
+        digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
+        self.assertEqual(result["sha256"], {name: digest})
+        self.assertEqual((out / "SHA256SUMS").read_bytes(), f"{digest}  {name}\n".encode())
+        with ZipFile(out / name) as archive:
+            self.assertEqual(sorted(archive.namelist()), sorted([*PUBLIC_FILES, "release.json"]))
+            self.assertEqual(json.loads(archive.read("release.json")), {"version":version, "commit":commit})
+            for entry in PUBLIC_FILES:
+                self.assertEqual(archive.read(entry), f"public desk {entry}\r\n".encode())
+        with self.assertRaisesRegex(ValueError, "tag points to another commit"):
+            build(self.repo, version, self.commit, out, public_desk=True)
+
+    def test_public_rc_never_falls_back_to_legacy_assets_or_windows(self):
+        out = self.directory / "web"
+        partial = self.add_public_desk(PUBLIC_FILES[1:])
+        version = "v2.2.0-rc.9"
+        with self.assertRaisesRegex(ValueError, "Missing public assets: index.html"):
+            build(self.repo, version, partial, out, public_desk=True)
+        with self.assertRaisesRegex(ValueError, "public-desk"):
+            build(self.repo, version, partial, out)
+        with self.assertRaisesRegex(ValueError, "standalone web build"):
+            build(self.repo, "v1.1.2", partial, out, public_desk=True)
+        self.assertFalse(out.exists())
+
+    def test_public_rc_rejects_credential_shaped_content_before_writing(self):
+        self.add_public_desk()
+        (self.repo / "public-desk/assets/desk.js").write_bytes(b"ghp_" + b"x"*40)
+        self.git("add", "public-desk")
+        self.git("commit", "-m", "Credential detector fixture")
+        out = self.directory / "web"
+        with self.assertRaisesRegex(ValueError, "Credential-shaped material"):
+            build(self.repo, "v2.2.0-rc.9", self.git("rev-parse","HEAD"), out, public_desk=True)
+        self.assertFalse(out.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
