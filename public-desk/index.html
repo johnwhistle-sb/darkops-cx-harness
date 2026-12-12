@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fafafa">
+<title data-i18n="app.title">다국어 정책 검수 데스크</title>
+<link rel="stylesheet" href="assets/desk.css">
+<script src="fallback_index.js" defer></script>
+<script src="assets/i18n.js" defer></script>
+<script src="assets/demo-data.js" defer></script>
+<script src="assets/demo.js" defer></script>
+<script src="assets/desk.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="app.skip">본문으로 건너뛰기</a>
+<div class="desk">
+
+<header class="masthead">
+  <div class="titlebar">
+    <div class="brand">
+      <span class="folio" aria-hidden="true"></span>
+      <div class="brand-text">
+        <h1 id="title" data-i18n="app.title">다국어 정책 검수 데스크</h1>
+      </div>
+    </div>
+    <nav class="worknav" aria-label="업무 영역" data-i18n-aria="nav.label" hidden>
+      <button id="navInbox" type="button" aria-controls="inboxPanel" data-i18n="nav.inbox">우선순위 작업함</button>
+      <button id="navIntake" type="button" aria-controls="intakePanel" data-i18n="nav.intake">문의 및 공지 입력</button>
+      <button id="navLibrary" type="button" aria-controls="libraryPanel" data-i18n="nav.library">문서와 검토 이력</button>
+    </nav>
+    <div class="session">
+      <p class="session-item session-state">
+        <span class="visually-hidden" data-i18n="session.mode">연결</span>
+        <span id="mode" class="status" data-tone="neutral" aria-live="polite" data-i18n="session.mode.checking">확인 중</span>
+        <span class="visually-hidden" data-i18n="session.role">권한</span>
+        <span id="sessionRole" class="session-value">—</span>
+      </p>
+      <details id="sessionHelp" class="session-help" hidden>
+        <summary data-i18n="session.help">저장과 전달 안내</summary>
+        <ul class="session-help-body">
+          <li id="sessionHelpSave"></li>
+          <li data-i18n="session.help.source">공개 원문은 이 화면에서 수정되지 않습니다. ‘적용’은 이 데스크의 내부 안내에만 반영됩니다.</li>
+          <li data-i18n="session.help.delivery">전달은 직접 요청할 때만 기록됩니다. 실제 발송은 서버가 확인한 테스트 채널이 있을 때 확인 창을 거쳐야 요청됩니다.</li>
+          <li id="sessionHelpView" data-i18n="session.help.view">‘보기’ 전환은 이 브라우저 화면만 바꾸며 서버 권한은 바뀌지 않습니다.</li>
+        </ul>
+      </details>
+      <p id="viewAsItem" class="session-item" hidden>
+        <label class="session-label" for="viewAs" data-i18n="view.label">보기</label>
+        <select id="viewAs" name="viewAs" aria-describedby="viewAsNote">
+          <option value="" data-i18n="view.all">연습 전체</option>
+          <option value="bpo" data-i18n="view.bpo">상담원 보기</option>
+          <option value="ops" data-i18n="view.ops">담당자 보기</option>
+          <option value="hq" data-i18n="view.hq">본사 보기</option>
+        </select>
+        <span id="viewAsNote" class="visually-hidden" data-i18n="view.note">브라우저 연습 화면만 바뀝니다. 서버 권한은 바뀌지 않습니다.</span>
+      </p>
+      <p class="session-item">
+        <label class="session-label" for="uiLang" data-i18n="session.lang">언어</label>
+        <select id="uiLang" name="uiLang">
+          <option value="ko" data-i18n="lang.ko">한국어</option>
+          <option value="ja" data-i18n="lang.ja">日本語</option>
+          <option value="en" data-i18n="lang.en">English</option>
+        </select>
+      </p>
+    </div>
+  </div>
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+</header>
+
+<main id="main" tabindex="-1">
+
+  <section id="inboxPanel" class="workbench" aria-labelledby="queueTitle" hidden>
+    <div id="paneSwitch" class="seg-tabs pane-switch" role="group" aria-label="작업 영역 보기" data-i18n-aria="pane.label">
+      <button type="button" data-pane-view="queue" aria-controls="queuePane" aria-pressed="true" data-i18n="pane.queue">목록</button>
+      <button type="button" data-pane-view="detail" aria-controls="detailPane" aria-pressed="false" data-i18n="pane.detail">작업</button>
+      <button type="button" data-pane-view="action" aria-controls="actionPane" aria-pressed="false">조치</button>
+    </div>
+    <div id="wbGrid" class="wb-grid" data-view="queue">
+
+      <section id="queuePane" class="wb-col wb-queue" aria-labelledby="queueTitle">
+        <div class="col-head">
+          <h2 id="queueTitle" tabindex="-1" data-i18n="wb.title">우선순위 작업함</h2>
+          <button id="queueRefresh" type="button" class="subtle compact" aria-controls="queue" data-i18n="ops.queue.refresh">대기열 새로 고침</button>
+        </div>
+        <div id="queueFilters" class="queue-filters" role="group" aria-label="우선순위 필터" data-i18n-aria="wb.filter.label">
+          <button type="button" data-filter="all" aria-pressed="true"></button>
+          <button type="button" data-filter="P0" aria-pressed="false"></button>
+          <button type="button" data-filter="P1" aria-pressed="false"></button>
+          <button type="button" data-filter="P2" aria-pressed="false"></button>
+          <button type="button" data-filter="done" aria-pressed="false"></button>
+        </div>
+        <p id="wbStatus" class="wb-status" role="status" aria-live="polite"></p>
+        <div id="queue" class="queue-list" role="group" aria-labelledby="queueTitle"></div>
+        <p class="hint kbd-hint" data-i18n="wb.keys">↑/↓ 이동, E 전체 근거 펼치기, C 허용된 초안 복사</p>
+      </section>
+
+      <div id="splitQueue" class="pane-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="queuePane" aria-label="목록 너비 조절" data-i18n-aria="pane.resizeQueue" data-split="queue"></div>
+
+      <section id="detailPane" class="wb-col wb-detail" aria-labelledby="detailTitle">
+        <button id="queueBack" type="button" class="subtle compact wb-back" data-i18n="wb.back">← 목록</button>
+        <header class="detail-head">
+          <p class="detail-title-row">
+            <span id="detailPriority" class="prio" hidden></span>
+            <span id="detailTitle" class="detail-title" tabindex="-1" role="heading" aria-level="2"></span>
+          </p>
+          <dl id="detailMeta" class="detail-meta" aria-label="선택한 건 정보" data-i18n-aria="wb.meta.label" hidden></dl>
+          <div id="auditHeadlineBox" class="audit-headline" hidden>
+            <table id="auditHeadline" class="audit-sum" role="table" aria-label="선택한 문서 요약" data-i18n-aria="audit.sum.caption">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col" data-i18n="audit.sum.service">서비스</th>
+                  <th role="columnheader" scope="col" data-i18n="audit.sum.doc">문서 번호</th>
+                  <th role="columnheader" scope="col" data-i18n="audit.sum.state">상태</th>
+                  <th role="columnheader" scope="col" data-i18n="audit.sum.cause">핵심 원인</th>
+                  <th role="columnheader" scope="col" data-i18n="audit.sum.common">공통 조항</th>
+                  <th role="columnheader" scope="col" data-i18n="audit.sum.ref">참고 규정</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                <tr role="row">
+                  <td role="cell" id="sumService" data-col="service"></td>
+                  <td role="cell" id="sumDoc" data-col="doc" class="mono-id"></td>
+                  <td role="cell" id="sumState" data-col="state"><span id="sumStateBadge" class="status-badge" data-tone="neutral"></span></td>
+                  <td role="cell" id="sumCause" data-col="cause"></td>
+                  <td role="cell" id="sumCommon" data-col="common"></td>
+                  <td role="cell" id="sumRef" data-col="ref"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </header>
+        <ol id="flowSteps" class="flow-steps" aria-label="처리 단계" data-i18n-aria="flow.label" hidden>
+          <li data-step="detect"><span class="flow-mark" aria-hidden="true"></span><span data-i18n="flow.detect">접수</span><span class="visually-hidden flow-state"></span></li>
+          <li data-step="analyze"><span class="flow-mark" aria-hidden="true"></span><span data-i18n="flow.analyze">분석</span><span class="visually-hidden flow-state"></span></li>
+          <li data-step="decide"><span class="flow-mark" aria-hidden="true"></span><span data-i18n="flow.decide">결정</span><span class="visually-hidden flow-state"></span></li>
+          <li data-step="record"><span class="flow-mark" aria-hidden="true"></span><span data-i18n="flow.record">기록</span><span class="visually-hidden flow-state"></span></li>
+        </ol>
+        <p id="detailStatus" class="feedback" role="status" aria-live="polite"></p>
+        <p id="detailEmpty" class="empty-state" data-i18n="wb.empty.detail">왼쪽 작업함에서 건을 선택하세요.</p>
+
+        <div id="auditDetail" class="detail-body" hidden>
+          <div class="audit-ident">
+            <details id="auditRecord" class="disclose audit-record">
+              <summary id="auditRecordTitle"><span data-i18n="audit.record">검토 기록</span> <strong id="auditState" class="status" data-tone="neutral" role="status">—</strong></summary>
+              <div class="audit-record-body">
+                <p class="audit-record-state">
+                  <span class="case-ref">
+                    <span class="muted" data-i18n="audit.id">감사 ID</span>
+                    <span id="auditId" class="mono-id">—</span>
+                  </span>
+                </p>
+                <p id="auditLine" hidden></p>
+                <div id="auditFactsBox" class="audit-record-facts" hidden>
+                  <h3 class="audit-record-sub" data-i18n="audit.record.more">기록된 결정 사유와 기록자</h3>
+                  <dl id="auditFacts" class="facts" hidden>
+                    <div>
+                      <dt id="auditReasonLabel">기록된 사유</dt>
+                      <dd id="auditReasonText"></dd>
+                    </div>
+                    <div>
+                      <dt data-i18n="audit.fact.basis">기준</dt>
+                      <dd id="auditBasisText"></dd>
+                    </div>
+                    <div>
+                      <dt data-i18n="audit.fact.actor">기록자</dt>
+                      <dd id="auditActor"></dd>
+                    </div>
+                  </dl>
+                </div>
+                <details id="auditHistoryBlock" class="audit-history disclose" hidden>
+                  <summary data-i18n="audit.history">검토 이력</summary>
+                  <ol id="auditHistory"></ol>
+                </details>
+              </div>
+            </details>
+            <span id="auditRole" class="tag" hidden></span>
+            <button id="auditRefresh" type="button" class="subtle compact" aria-controls="auditBody" data-i18n="audit.refresh">상태 새로 고침</button>
+          </div>
+          <p id="auditNote" class="audit-note" hidden></p>
+          <div id="auditBody" class="audit-evidence" hidden>
+            <button id="auditJump" type="button" class="subtle compact audit-jump" aria-controls="auditAction" hidden data-i18n="audit.jump">결정으로 이동</button>
+            <section id="auditFactZone" class="audit-zone zone-fact" aria-labelledby="auditSourcesTitle">
+              <div class="block-head">
+                <h3 id="auditSourcesTitle" data-i18n="audit.zone.fact">공식 도움말 원문 비교</h3>
+                <p class="hint audit-legend"><span id="auditScope"></span> <span id="auditLegend" class="audit-legend-key" hidden><mark class="audit-diff-mark" data-i18n="audit.legend.diff">불일치 항목</mark></span></p>
+              </div>
+              <h4 id="auditCompareTitle" class="visually-hidden" data-i18n="audit.compare">같은 문서의 언어판</h4>
+              <div id="auditSources" class="audit-sources" role="group" aria-labelledby="auditCompareTitle"></div>
+              <details id="auditSupportBlock" class="disclose audit-ref" hidden>
+                <summary><span data-i18n="audit.support">참고 규정(FAQ)</span><span id="auditRefLang" class="audit-lang"></span><span id="auditRefTitle" class="audit-ref-title"></span></summary>
+                <div id="auditSupport" class="audit-ref-body"></div>
+              </details>
+            </section>
+            <section id="auditReplyBlock" class="draft-block" aria-labelledby="auditReplyHead" hidden>
+              <h3 id="auditReplyHead" data-i18n="audit.replyLabel">범위 한정 JA 답변 초안</h3>
+              <button id="auditReplyLoad" type="button" class="primary" data-i18n="audit.replyLoad">범위 한정 JA 답변 초안 열기</button>
+              <div id="auditReplyBox" class="field" hidden>
+                <label for="auditReply" class="visually-hidden" data-i18n="audit.replyLabel">범위 한정 JA 답변 초안</label>
+                <textarea id="auditReply" name="auditReply" rows="7" readonly lang="ja" aria-describedby="auditReplyNote"></textarea>
+                <button id="auditReplyCopy" type="button" class="primary" data-i18n="audit.replyCopy">초안 복사</button>
+              </div>
+              <details id="auditToneBlock" class="disclose audit-tone" hidden>
+                <summary id="auditToneTitle" data-i18n="audit.tone.title">AI 말투 미리보기 (선택)</summary>
+                <div class="disclose-body">
+                <fieldset class="audit-voices">
+                  <legend data-i18n="audit.tone.voice">화자</legend>
+                  <label class="check" for="auditVoiceCx">
+                    <input id="auditVoiceCx" name="auditVoice" type="radio" value="cx" checked>
+                    <span data-i18n="audit.tone.voice.cx">CX 상담원</span>
+                  </label>
+                  <label class="check" for="auditVoiceOps">
+                    <input id="auditVoiceOps" name="auditVoice" type="radio" value="ops">
+                    <span data-i18n="audit.tone.voice.ops">내부 운영팀</span>
+                  </label>
+                  <label class="check" for="auditVoiceNotice">
+                    <input id="auditVoiceNotice" name="auditVoice" type="radio" value="notice">
+                    <span data-i18n="audit.tone.voice.notice">공개 공지</span>
+                  </label>
+                </fieldset>
+                <button id="auditToneRun" type="button" aria-describedby="auditToneNote" data-i18n="audit.tone.run">선택한 화자로 AI 첫 문장과 끝 문장 생성</button>
+                <p id="auditToneNote" class="hint" data-i18n="audit.tone.note">Gemini가 화자에 맞춰 일본어 도입 문장과 마무리 문장을 작성합니다.</p>
+                <p id="auditToneStatus" class="feedback" role="status" aria-live="polite"></p>
+                <div id="auditToneResult" class="audit-tone-result" hidden>
+                  <p class="audit-tone-source">
+                    <span id="auditToneSource" class="tag"></span>
+                    <span id="auditToneReason" class="row-meta"></span>
+                  </p>
+                  <dl class="audit-kv">
+                    <div>
+                      <dt id="auditToneOpeningLabel"></dt>
+                      <dd id="auditToneOpening" lang="ja"></dd>
+                    </div>
+                    <div>
+                      <dt data-i18n="audit.tone.core">승인 본문</dt>
+                      <dd data-i18n="audit.tone.coreNote">승인된 정책 본문과 공식 링크</dd>
+                    </div>
+                    <div>
+                      <dt id="auditToneClosingLabel"></dt>
+                      <dd id="auditToneClosing" lang="ja"></dd>
+                    </div>
+                  </dl>
+                  <div class="field">
+                    <label id="auditTonePreviewLabel" for="auditTonePreview"></label>
+                    <textarea id="auditTonePreview" name="auditTonePreview" rows="9" readonly lang="ja" aria-describedby="auditTonePreviewNote"></textarea>
+                  </div>
+                  <p id="auditTonePreviewNote" class="hint" data-i18n="audit.tone.previewNote">고객 안내에 사용할 문안은 위 승인본 복사 버튼으로 가져오세요.</p>
+                </div>
+                </div>
+              </details>
+              <a id="auditFaqLink" class="doc-link" target="_blank" rel="noopener noreferrer" hidden data-i18n="audit.faqLink">공식 JA 교환 안내 열기</a>
+              <p id="auditReplyNote" class="hint" data-i18n="audit.replyNote">이 문서 건에만 쓰는 초안입니다. 다른 고객 사례의 복사 잠금은 바뀌지 않습니다.</p>
+            </section>
+            <details id="auditMore" class="disclose audit-more">
+              <summary data-i18n="audit.more">원문 전체와 검토 설정</summary>
+              <div class="disclose-body">
+                <details id="auditOriginal" class="disclose">
+                  <summary data-i18n="wb.original.summary">전체 원문 펼치기 (E)</summary>
+                  <div id="auditOriginalBody" class="original-list"></div>
+                </details>
+                <section id="auditPolicyZone" class="audit-zone zone-policy" aria-labelledby="auditPolicyTitle">
+                  <div class="block-head">
+                    <h3 id="auditPolicyTitle" data-i18n="audit.zone.policy">팀 제안 기준</h3>
+                    <span class="tag zone-tag" data-i18n="audit.zone.policyTag">회사 정책 아님</span>
+                  </div>
+                  <dl id="auditPolicy" class="facts" aria-labelledby="auditPolicyTitle"></dl>
+                  <p id="auditPolicyEmpty" class="hint" hidden data-i18n="audit.policy.empty">팀 제안 기준이 전달되지 않았습니다.</p>
+                  <a id="auditTraceLink" class="doc-link" href="#auditTraceBlock" hidden data-i18n="audit.trace.link">이 문서의 저장된 공개 테스트 실행 기록 보기</a>
+                  <p class="hint" data-i18n="audit.policy.note">팀이 제안한 검토 방식이며 이 화면에서는 바꾸지 않습니다.</p>
+                </section>
+                <div id="auditExceptionBlock" class="audit-exception" hidden>
+                  <h4 id="auditExceptionTitle" data-i18n="audit.exceptionScope">예외 적용 범위와 검토자 기록</h4>
+                  <dl id="auditExceptionScope" class="facts" aria-labelledby="auditExceptionTitle"></dl>
+                  <p id="auditExceptionScopeEmpty" class="hint" hidden data-i18n="audit.scope.empty">적용 범위가 전달되지 않았습니다.</p>
+                  <p class="hint" data-i18n="audit.scope.note">검토자가 이 범위에 한해 남긴 기록입니다. 회사 정책이나 회사 절차를 뜻하지 않습니다.</p>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div id="result" class="detail-body" tabindex="-1" hidden>
+          <p class="decision-line">
+            <strong id="decision" class="status" data-tone="neutral" role="status">—</strong>
+            <span class="case-ref">
+              <span class="muted" data-i18n="cs.result.ref">접수 번호</span>
+              <span id="caseRef" class="mono-id">—</span>
+            </span>
+          </p>
+          <p id="refusalNote" class="refusal-note" hidden data-i18n="refusalNote">자동 초안을 생성하지 않았습니다. 서비스, 언어와 실제 문의 조건을 다시 확인하세요.</p>
+          <div id="reanalysisNote" class="signal" data-tone="danger" hidden>
+            <p data-i18n="wb.reanalysis">근거 원문이 바뀌어 이전 초안을 쓸 수 없습니다. 다시 분석하기 전까지 복사가 잠깁니다.</p>
+            <button id="reanalyze" type="button" class="subtle compact" hidden data-i18n="wb.reanalyzeOpen">같은 문의를 입력 탭에 다시 불러오기</button>
+          </div>
+          <div id="caseViewTabs" class="seg-tabs" role="group" aria-label="보기 전환" data-i18n-aria="case.view.label" hidden>
+            <button id="caseViewReply" type="button" data-case-view="reply" aria-pressed="true" aria-controls="caseReplyView" data-i18n="case.view.reply">고객 안내</button>
+            <button id="caseViewInternal" type="button" data-case-view="internal" aria-pressed="false" aria-controls="caseInternalView" data-i18n="case.view.internal">내부 메모</button>
+          </div>
+
+          <div id="caseReplyView" class="case-view">
+          <details id="reportedBlock" class="disclose" hidden>
+            <summary data-i18n="wb.reported">접수된 문의 원문 전체 (E)</summary>
+            <p id="caseReported" class="record"></p>
+          </details>
+
+          <section class="block draft-block" id="replyBlock" aria-labelledby="replyLabel">
+            <div class="field">
+              <label id="replyLabel" for="reply" data-i18n="cs.reply.label">고객 안내 초안</label>
+              <fieldset id="toneOptions" class="tone-options" aria-describedby="toneHint">
+                <legend data-i18n="toneLegend">안내 말투</legend>
+                <button type="button" data-tone-choice="easy" aria-pressed="false" data-i18n="toneEasy">쉬움(10대)</button>
+                <button type="button" data-tone-choice="standard" aria-pressed="true" data-i18n="toneStandard">표준</button>
+                <button type="button" data-tone-choice="polite" aria-pressed="false" data-i18n="tonePolite">정중(VIP)</button>
+              </fieldset>
+              <p id="toneHint" class="hint" hidden data-i18n="toneLocked">이 판정에서는 말투가 잠깁니다.</p>
+              <textarea id="reply" name="reply" rows="6" readonly aria-describedby="replyHint"></textarea>
+              <p id="replyHint" class="hint" data-i18n="cs.reply.hint">판정이 허용한 경우에만 수정하고 복사할 수 있습니다.</p>
+            </div>
+          </section>
+
+          <section id="previewBlock" class="block" hidden>
+            <h3 data-i18n="ops.preview">승인할 중간 안내</h3>
+            <p id="previewText" class="record"></p>
+          </section>
+
+          <dl class="facts case-facts">
+            <div>
+              <dt data-i18n="cs.result.reason">판정 사유</dt>
+              <dd id="reason">—</dd>
+            </div>
+            <div>
+              <dt data-i18n="cs.result.assignment">담당 배정</dt>
+              <dd id="assignment">—</dd>
+            </div>
+            <div>
+              <dt data-i18n="cs.result.drift">정책 변동</dt>
+              <dd id="drift">—</dd>
+            </div>
+          </dl>
+          <button id="compareBanner" class="subtle compact diff-trigger" type="button" aria-haspopup="dialog" hidden data-i18n="compareBanner">JA와 ES, EN 원문 비교</button>
+
+          <section id="evidenceBlock" class="block" aria-labelledby="evidenceTitle" tabindex="-1">
+            <h3 id="evidenceTitle" data-i18n="cs.evidence.title">핵심 근거</h3>
+            <div id="evidence" class="record-list"></div>
+            <p class="hint" data-i18n="wb.evidenceOpen">근거 행을 열면 앱 안에서 수록된 원문을 확인할 수 있습니다.</p>
+            <div id="relatedRefs" class="ref-group" role="group" aria-labelledby="relatedRefsTitle" hidden>
+              <h4 id="relatedRefsTitle" data-i18n="ref.title">관련 공식 안내</h4>
+              <p class="hint" data-i18n="ref.usageNote">참고용입니다. 판정 근거가 아니며 승인, 환불, 잠금 해제를 결정하지 않습니다.</p>
+              <div id="relatedRefsList" class="record-list"></div>
+            </div>
+          </section>
+
+          <section class="block advisory" aria-labelledby="templateTitle">
+            <h3 id="templateTitle" data-i18n="cs.template.title">참고 템플릿</h3>
+            <p class="hint" data-i18n="cs.template.hint">문안 참고용이며 판정 근거가 아닙니다.</p>
+            <div id="template" class="record-list"></div>
+          </section>
+          </div>
+
+          <section id="caseInternalView" class="case-view internal-view" aria-labelledby="internalTitle" hidden>
+            <h3 id="internalTitle"><span class="internal-label" data-i18n="cs.internal.label">내부 메모</span> <span class="hint" data-i18n="cs.internal.notice">고객 안내에 쓰지 않습니다.</span></h3>
+            <pre id="internal" class="internal-note" hidden></pre>
+            <p id="internalEmpty" class="hint" hidden data-i18n="cs.internal.empty">이 보기에서 표시할 내부 메모가 없습니다.</p>
+            <div id="memoBlock" class="action-card memo-card" hidden>
+              <button id="makeMemo" type="button" class="subtle" data-i18n="ops.memo">인계 메모 초안</button>
+              <p id="memoStatus" class="feedback" role="status" aria-live="polite"></p>
+              <p id="memoText" class="record" hidden></p>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <div id="splitAction" class="pane-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="actionPane" aria-label="오른쪽 패널 너비 조절" data-i18n-aria="pane.resizeAction" data-split="action"></div>
+
+      <aside id="actionPane" class="wb-col wb-action" aria-labelledby="actionTitle">
+        <h2 id="actionTitle" class="col-title" tabindex="-1" data-i18n="wb.actions">결정과 조치</h2>
+        <p id="actionEmpty" class="hint" data-i18n="wb.empty.action">선택한 건의 결정 질문과 허용된 조치가 여기에 표시됩니다.</p>
+
+        <section id="auditAction" class="audit-action" aria-labelledby="auditStepTitle" hidden>
+          <h3 id="auditStepTitle" tabindex="-1"></h3>
+          <p id="auditJudgeLine" class="audit-judge-line"></p>
+          <button id="auditScan" type="button" class="primary" data-i18n="audit.scan">문서 비교 시작</button>
+          <form id="auditForm" class="stack" aria-labelledby="auditStepTitle" hidden>
+            <fieldset id="auditChoices" class="audit-choices">
+              <legend class="audit-minor-label" data-i18n="audit.choice.basisLegend">기준 언어 선택</legend>
+              <div id="auditBasisChoices" class="audit-basis">
+                <label class="check check-main" for="auditBasisJA">
+                  <input id="auditBasisJA" name="auditDecision" type="radio" value="JA">
+                  <span class="choice-main" data-i18n="audit.choice.basisJA">일본어(JA) 기준 → 영어(EN) 수정</span>
+                </label>
+                <label class="check check-main" for="auditBasisEN">
+                  <input id="auditBasisEN" name="auditDecision" type="radio" value="EN">
+                  <span class="choice-main" data-i18n="audit.choice.basisEN">영어(EN) 기준 → 일본어(JA) 수정</span>
+                </label>
+              </div>
+              <p id="auditBasisUnsupported" class="hint" hidden data-i18n="audit.basisUnsupported">이 언어 조합에서는 JA와 EN 기준 선택을 제공하지 않습니다.</p>
+            </fieldset>
+            <p id="auditPreviewLine" class="feedback" role="status" aria-live="polite"></p>
+            <div id="auditPlanSlot" class="audit-plan-slot"></div>
+            <details id="auditOtherBox" class="disclose audit-other">
+              <summary><span data-i18n="audit.choice.minor">그 밖의 판정</span><span id="auditOtherChosen" class="audit-other-chosen"></span></summary>
+              <div class="disclose-body">
+                <fieldset id="auditOtherChoices" class="audit-choices">
+                  <legend class="visually-hidden" data-i18n="audit.choice.minor">그 밖의 판정</legend>
+                  <label class="check check-main" for="auditException">
+                    <input id="auditException" name="auditDecision" type="radio" value="exception" aria-describedby="auditExceptionHint auditExceptionPreviewNote">
+                    <span data-i18n="audit.choice.exception">의도된 차이로 유지 (예외 등록)</span>
+                  </label>
+                  <label class="check" for="auditHold">
+                    <input id="auditHold" name="auditDecision" type="radio" value="hold">
+                    <span data-i18n="audit.choice.hold">보류 (판정을 미루고 대기)</span>
+                  </label>
+                  <label class="check check-minor" for="auditKeep">
+                    <input id="auditKeep" name="auditDecision" type="radio" value="keep" aria-describedby="auditKeepHint">
+                    <span data-i18n="audit.choice.keep">변경 없이 종료 (예외 미등록)</span>
+                  </label>
+                </fieldset>
+                <p id="auditExceptionHint" class="hint" hidden data-i18n="audit.exceptionHint">담당자가 이 차이를 의도된 것으로 기록합니다. 회사 정책 확정이 아니며, 적용과 답변 단계는 진행하지 않습니다.</p>
+                <div id="auditExceptionPreview" class="audit-exception" hidden>
+                  <p id="auditExceptionPreviewNote" class="hint" data-i18n="audit.exceptionScopeHint">적용 범위는 시스템이 정한 문서, 언어판, 기준 서명이며 여기서 바꾸지 않습니다. 관련 정책 구간이나 근거가 실질적으로 바뀌면 다시 검토합니다.</p>
+                  <dl id="auditExceptionPreviewScope" class="facts"></dl>
+                </div>
+                <p id="auditKeepHint" class="hint" hidden data-i18n="audit.keepHint">예외로 기록하지 않고 이번 검토만 종료합니다.</p>
+              </div>
+            </details>
+            <div class="field">
+              <label for="auditReason" data-i18n="audit.reason">판정 사유 (필수, 800자 이내)</label>
+              <textarea id="auditReason" name="auditReason" rows="3" maxlength="800" aria-required="true" aria-describedby="auditReasonHint"></textarea>
+              <p id="auditReasonHint" class="hint suggestion" hidden data-i18n="wb.reasonCarried">이전 사유를 편집 가능한 제안으로 채웠습니다. 판정은 다시 선택하세요.</p>
+            </div>
+            <div class="audit-decide-bar">
+              <button id="auditDecide" type="submit" class="primary" data-i18n="audit.decide">판정 저장</button>
+            </div>
+          </form>
+          <p id="auditFeedback" class="feedback" role="status" aria-live="polite"></p>
+          <div id="auditStoredSlot" class="audit-plan-slot">
+            <section id="auditPlanBlock" class="audit-plan-block" aria-labelledby="auditPlanTitle" hidden>
+              <div class="audit-plan-head">
+                <h4 id="auditPlanTitle"></h4>
+                <button id="auditBasisReset" type="button" class="subtle compact" aria-controls="auditBasisChoices auditPlanBlock" hidden data-i18n="audit.basisReset">기준 다시 선택</button>
+              </div>
+              <p id="auditPlanNote" class="hint"></p>
+              <div id="auditPlan" class="audit-plan"></div>
+              <p id="auditPlanStatus" class="feedback" role="status" aria-live="polite"></p>
+            </section>
+          </div>
+          <section id="auditCandidateBlock" aria-labelledby="auditCandidateTitle" hidden>
+            <h4 id="auditCandidateTitle"></h4>
+            <blockquote id="auditCandidate" class="audit-change" lang="ja"></blockquote>
+            <p id="auditCandidateNote" class="hint" hidden data-i18n="audit.appliedNote">이 데스크의 로컬 미리보기입니다. 공개 Zendesk 문서는 수정되지 않았습니다.</p>
+          </section>
+          <div id="auditApplyBlock" class="stack" hidden>
+            <button id="auditApply" type="button" class="primary" aria-describedby="auditApplyNote" data-i18n="audit.apply">내부 승인 안내로 적용 (로컬 미리보기)</button>
+            <p id="auditApplyNote" class="hint" data-i18n="audit.applyNote">공개 Zendesk 문서는 수정하지 않습니다.</p>
+          </div>
+          <p id="auditLock" class="hint" hidden></p>
+          <details id="auditDeliveryBlock" class="audit-delivery disclose" hidden>
+            <summary id="auditDeliveryTitle"><span data-i18n="audit.delivery.title">외부 알림 발송 및 시스템 로그</span><span id="auditDeliveryState" class="row-meta"></span></summary>
+            <div class="disclose-body">
+              <div id="auditDeliveryControls" class="stack" hidden>
+                <div class="field">
+                  <label for="auditChannel" data-i18n="audit.delivery.channel">전달 채널</label>
+                  <select id="auditChannel" name="auditChannel">
+                    <option value="slack">Slack</option>
+                    <option value="github">GitHub</option>
+                  </select>
+                </div>
+                <div class="actions">
+                  <button id="auditDryRun" type="button" aria-describedby="auditDeliveryNote" data-i18n="audit.delivery.dryRun">모의 실행 기록</button>
+                  <button id="auditLiveOpen" type="button" class="danger" aria-haspopup="dialog" aria-describedby="auditDeliveryNote" hidden data-i18n="audit.delivery.liveOpen">실제 발송…</button>
+                </div>
+                <p id="auditDeliveryNote" class="hint"></p>
+              </div>
+              <p id="auditDeliveryEmpty" class="hint" data-i18n="audit.delivery.empty">전달 기록이 없습니다.</p>
+              <ol id="auditDeliveries" class="audit-deliveries" aria-labelledby="auditDeliveryTitle"></ol>
+            </div>
+          </details>
+        </section>
+
+        <div id="caseActions" class="action-stack" hidden>
+          <section id="caseContext" class="case-context" aria-labelledby="caseContextTitle">
+            <h3 id="caseContextTitle" data-i18n="ctx.title">시연 고객 정보</h3>
+            <p id="ctxMasked" class="hint" hidden data-i18n="ctx.masked">이 보기에서는 고객 정보를 제공하지 않습니다.</p>
+            <details id="ctxBasicBlock" class="disclose ctx-block" open>
+              <summary data-i18n="ctx.basic">기본 정보</summary>
+              <dl id="ctxBasic" class="facts"></dl>
+              <p class="hint ctx-empty" data-i18n="ctx.none">제공된 정보 없음</p>
+            </details>
+            <details id="ctxPaymentBlock" class="disclose ctx-block">
+              <summary data-i18n="ctx.payment">결제와 재화</summary>
+              <dl id="ctxPayment" class="facts"></dl>
+              <p class="hint ctx-empty" data-i18n="ctx.none">제공된 정보 없음</p>
+            </details>
+            <details id="ctxHistoryBlock" class="disclose ctx-block">
+              <summary data-i18n="ctx.history">제공된 처리 정보</summary>
+              <dl id="ctxHistory" class="facts"></dl>
+              <p class="hint ctx-empty" data-i18n="ctx.none">제공된 정보 없음</p>
+            </details>
+          </section>
+
+          <p id="decisionQuestion" class="question"></p>
+
+          <section id="receiptBlock" class="action-card" aria-labelledby="receiptTitle" hidden>
+            <h3 id="receiptTitle" data-i18n="wb.receipt.title">접수 확인 문구</h3>
+            <p class="hint" data-i18n="wb.receipt.note">정책 판단이 없는 고정 문구입니다. 고객 답변 잠금은 그대로 유지됩니다.</p>
+            <button id="receiptCopy" type="button" aria-describedby="receiptStatus" data-i18n="wb.receipt.copy">접수 확인 문구 복사</button>
+            <p id="receiptStatus" class="feedback" role="status" aria-live="polite"></p>
+            <div id="receiptPreview" class="field" hidden>
+              <label for="receiptText" data-i18n="wb.receipt.preview">서버가 확인한 접수 확인 문구</label>
+              <textarea id="receiptText" name="receiptText" rows="3" readonly></textarea>
+            </div>
+          </section>
+
+          <section id="copyBlock" class="action-card" aria-labelledby="copyTitle" hidden>
+            <h3 id="copyTitle" data-i18n="wb.copy.title">승인된 초안 사용</h3>
+            <div class="actions">
+              <button id="copy" type="button" class="primary" disabled data-i18n="cs.copy">초안 복사</button>
+              <button id="refresh" type="button" class="subtle" data-i18n="cs.caseRefresh">처리 상태 새로 고침</button>
+            </div>
+            <p id="copyStatus" class="feedback" role="status" aria-live="polite"></p>
+            <p class="hint" data-i18n="wb.copy.note">복사 직전 서버가 근거와 잠금을 다시 확인합니다. 고객에게 자동 발송하지 않습니다.</p>
+          </section>
+
+          <form id="reviewForm" class="action-card stack" aria-labelledby="reviewTitle" hidden>
+            <h3 id="reviewTitle" data-i18n="wb.review.title">담당자 결정</h3>
+            <div class="field">
+              <label for="reviewReason" data-i18n="ops.reviewReason.label">결정 사유 (필수)</label>
+              <textarea id="reviewReason" name="reviewReason" rows="3" maxlength="1000" required aria-describedby="reviewHint" placeholder="승인 또는 잠금 유지의 근거를 적습니다." data-i18n-placeholder="ops.reviewReason.placeholder"></textarea>
+            </div>
+            <label id="minorLine" class="check" for="unused">
+              <input id="unused" name="unused" type="checkbox">
+              <span data-i18n="ops.unused.label">이용자가 신고한 미사용 재화 여부를 확인했습니다. 환불이나 복구를 약속하는 것은 아닙니다.</span>
+            </label>
+            <div class="actions">
+              <button id="approve" type="submit" name="decision" value="approve" class="primary" data-i18n="ops.approve">임시 답변만 승인</button>
+              <button id="reject" type="submit" name="decision" value="reject" data-i18n="ops.reject">승인 반려 (잠금 유지)</button>
+            </div>
+            <p id="reviewHint" class="hint" data-i18n="ops.review.hint">승인은 임시 답변 발송만 허용하며, 환불과 보상 처리는 포함하지 않습니다.</p>
+            <p id="reviewOwnerHint" class="hint" hidden data-i18n="wb.review.notOwner">이 건은 다른 담당자에게 배정되어 결정할 수 없습니다.</p>
+          </form>
+          <p id="reviewFeedback" class="feedback" role="status" aria-live="polite"></p>
+
+          <section id="handoff" class="handoff" aria-labelledby="handoffTitle" hidden>
+            <h3 id="handoffTitle" data-i18n="handoff.title">근거 확인 인계</h3>
+            <dl class="handoff-facts">
+              <div id="handoffKnownRow">
+                <dt data-i18n="handoff.known">확인된 범위</dt>
+                <dd>
+                  <ul id="handoffKnown"></ul>
+                  <p class="hint" data-i18n="handoff.knownNote">문의 언어는 시장이나 지역을 뜻하지 않습니다.</p>
+                </dd>
+              </div>
+              <div id="handoffMissingRow" class="handoff-gap">
+                <dt data-i18n="handoff.missing">빠진 근거</dt>
+                <dd><ul id="handoffMissing"></ul></dd>
+              </div>
+              <div id="handoffOwnerRow">
+                <dt data-i18n="handoff.owner">요청 대상</dt>
+                <dd id="handoffOwner"></dd>
+              </div>
+              <div id="handoffNextRow">
+                <dt data-i18n="handoff.next">다음 검토자가 확인할 것</dt>
+                <dd id="handoffNext"></dd>
+              </div>
+              <div id="handoffReceiptRow">
+                <dt data-i18n="handoff.receipt">검토 번호</dt>
+                <dd>
+                  <span id="handoffReceipt" class="handoff-receipt"></span>
+                  <p class="hint" data-i18n="handoff.receiptNote">조회용 검토 번호입니다. 승인을 뜻하지 않습니다.</p>
+                </dd>
+              </div>
+              <div id="handoffSourcesRow">
+                <dt data-i18n="handoff.sources">참고 원문</dt>
+                <dd><ul id="handoffSources"></ul></dd>
+              </div>
+            </dl>
+            <div class="actions">
+              <button id="handoffCopy" type="button" aria-describedby="handoffCopyNote" data-i18n="handoff.copy">내부 근거 요청 복사</button>
+            </div>
+            <p id="handoffStatus" class="feedback" role="status" aria-live="polite"></p>
+            <p id="handoffCopyNote" class="hint" data-i18n="handoff.copyNote">내부 전달용입니다. 자동 전송되지 않으며 고객 안내문이 아닙니다.</p>
+            <details id="handoffPreview" class="handoff-preview">
+              <summary data-i18n="handoff.preview">복사될 요청문 보기</summary>
+              <textarea id="handoffText" name="handoffText" rows="8" readonly aria-label="내부 근거 요청문" data-i18n-aria="handoff.previewAria"></textarea>
+            </details>
+          </section>
+
+          <div id="csRights" hidden></div>
+
+          <div id="secondaryActions" class="actions secondary-actions">
+            <button id="abstain" type="button" class="subtle" data-i18n="cs.abstain">답변 보류 후 이관</button>
+            <button id="rejectEval" type="button" class="subtle" data-i18n="cs.rejectEval">오탐으로 신고</button>
+          </div>
+        </div>
+
+        <button id="nextItem" type="button" class="subtle next-item" hidden data-i18n="wb.next">다음 건 열기</button>
+      </aside>
+
+    </div>
+  </section>
+
+  <section id="intakePanel" class="panel" aria-labelledby="intakeTitle" hidden>
+    <header class="panel-head">
+      <h2 id="intakeTitle" tabindex="-1" data-i18n="nav.intake">문의 및 공지 입력</h2>
+    </header>
+    <form id="caseForm" class="stack intake-form" aria-labelledby="intakeTitle">
+      <div class="field intake-mode">
+        <label for="inputType" data-i18n="cs.inputType.mode">입력 모드</label>
+        <select id="inputType" name="inputType" aria-describedby="inputTypeHint">
+          <option value="ticket" data-i18n="cs.inputType.ticket">고객 문의 티켓</option>
+          <option value="pr_diff" data-i18n="cs.inputType.prDiff">공지와 FAQ 변경 비교 (PR diff)</option>
+        </select>
+        <p id="inputTypeHint" class="hint" data-i18n="cs.inputType.hint">고객 문의는 받은 문의 본문을 붙여 넣습니다. 공지와 FAQ 변경 비교는 변경 전 줄을 '-', 변경 후 줄을 '+'로 표시한 diff를 붙여 넣습니다.</p>
+      </div>
+      <div class="field">
+        <label for="preset" data-i18n="cs.preset.label">예시 사례 불러오기</label>
+        <select id="preset" name="preset">
+          <option value="" data-i18n="cs.preset.none">직접 입력</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="caseText" data-i18n="cs.caseText.label">사례 원문</label>
+        <textarea id="caseText" name="caseText" rows="8" maxlength="8000" required aria-describedby="caseTextHint" placeholder="문의 내용이나 변경분을 붙여 넣으세요." data-i18n-placeholder="cs.caseText.placeholder"></textarea>
+        <p id="caseTextHint" class="hint" data-i18n="cs.caseText.hint">최대 8,000자. 결제 정보와 연락처는 가린 뒤 입력합니다.</p>
+      </div>
+      <details id="contextOptions" class="intake-scope">
+        <summary id="scopeSummary" data-i18n="cs.scope">문의 조건</summary>
+      <div class="field-grid">
+        <div class="field">
+          <label for="uid" data-i18n="cs.uid.label">이용자 식별자 (선택)</label>
+          <input id="uid" name="uid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="내부 식별자만 입력" data-i18n-placeholder="cs.uid.placeholder">
+        </div>
+        <div class="field">
+          <label for="service" data-i18n="cs.service.label">서비스</label>
+          <select id="service" name="service"></select>
+        </div>
+        <div class="field">
+          <label for="locale" data-i18n="cs.locale.label">문의 언어</label>
+          <select id="locale" name="locale"></select>
+        </div>
+      </div>
+      </details>
+      <div class="actions">
+        <button id="analyze" type="submit" class="primary" data-i18n="cs.analyze">판정 요청</button>
+      </div>
+      <p class="hint" data-i18n="wb.intake.note">접수 결과는 우선순위 작업함에 추가됩니다. 고객에게 자동 발송하지 않습니다.</p>
+    </form>
+    <div id="intakeResult" class="intake-result" role="status" aria-live="polite" hidden>
+      <p><strong id="intakeDecision" class="status" data-tone="neutral"></strong> <span id="intakeRef" class="mono-id"></span></p>
+      <p id="intakeNote" class="hint"></p>
+      <button id="intakeOpen" type="button" class="subtle compact" data-i18n="wb.intake.open">작업함에서 열기</button>
+    </div>
+  </section>
+
+  <section id="libraryPanel" class="panel library" aria-labelledby="libraryTitle" hidden>
+    <header class="panel-head">
+      <h2 id="libraryTitle" tabindex="-1" data-i18n="nav.library">문서와 검토 이력</h2>
+    </header>
+
+    <details class="kpi disclose">
+      <summary id="statsSummary" data-i18n="stats.summary">운영 지표</summary>
+      <dl class="kpi-grid">
+        <div>
+          <dt data-i18n="stats.docs">색인 문서</dt>
+          <dd id="metricDocs">—</dd>
+        </div>
+        <div>
+          <dt data-i18n="stats.stale">갱신 지연 문서</dt>
+          <dd id="metricStale">—</dd>
+        </div>
+        <div>
+          <dt data-i18n="stats.review">상담원 행동 기록</dt>
+          <dd id="metricReview">—</dd>
+        </div>
+        <div>
+          <dt data-i18n="stats.golden">기준 사례 통과</dt>
+          <dd id="metricGolden">—</dd>
+        </div>
+      </dl>
+      <div id="catalogueNote" class="kpi-note" hidden></div>
+    </details>
+
+    <section id="kbPanel" class="lib-section" aria-labelledby="kbTitle">
+      <div class="block-head">
+        <h3 id="kbTitle" data-i18n="kb.title">근거 문서</h3>
+        <p id="kbMode" class="row-meta" aria-live="polite">—</p>
+      </div>
+      <form id="searchForm" class="stack" role="search" aria-labelledby="kbTitle">
+        <div class="query-row">
+          <div class="field">
+            <label for="query" data-i18n="kb.query.label">검색어</label>
+            <input id="query" name="query" type="search" autocomplete="off" placeholder="정책명, 조항, 키워드" data-i18n-placeholder="kb.query.placeholder">
+          </div>
+          <button id="search" type="submit" aria-controls="docs" data-i18n="kb.search">검색</button>
+        </div>
+        <div class="field-grid field-grid-3">
+          <div class="field">
+            <label for="kbService" data-i18n="kb.service.label">서비스</label>
+            <select id="kbService" name="kbService"></select>
+          </div>
+          <div class="field">
+            <label for="kbLocale" data-i18n="kb.locale.label">문의 언어</label>
+            <select id="kbLocale" name="kbLocale"></select>
+          </div>
+          <div class="field">
+            <label for="docType" data-i18n="kb.docType.label">문서 유형</label>
+            <select id="docType" name="docType"></select>
+          </div>
+        </div>
+        <div class="check-row">
+          <label class="check" for="driftOnly">
+            <input id="driftOnly" name="driftOnly" type="checkbox">
+            <span data-i18n="kb.driftOnly">정책 변동 문서만</span>
+          </label>
+          <label class="check" for="staleOnly">
+            <input id="staleOnly" name="staleOnly" type="checkbox">
+            <span data-i18n="kb.staleOnly">갱신 지연 문서만 (실시간 연결 시)</span>
+          </label>
+        </div>
+      </form>
+      <p id="searchStatus" class="feedback" role="status" aria-live="polite"></p>
+      <div id="docs" class="record-list" role="group" aria-label="검색 결과" data-i18n-aria="kb.results.aria"></div>
+    </section>
+
+    <details id="policyMemoryBlock" class="disclose lib-disclose" hidden>
+      <summary data-i18n="memory.title">정책 기억: 등록된 의도된 차이</summary>
+      <div class="disclose-body">
+        <p class="hint" data-i18n="memory.note">의도된 차이로 승인되어 같은 정책 차이를 다시 올리지 않도록 기록된 예외입니다. 읽기 전용입니다.</p>
+        <p id="policyMemoryStatus" class="feedback" role="status" aria-live="polite"></p>
+        <ol id="policyMemoryList" class="policy-memory"></ol>
+      </div>
+    </details>
+
+    <details id="evalBlock" class="disclose lib-disclose">
+      <summary data-i18n="wb.evalBlock">평가, 회귀, 배치 감사 기록</summary>
+      <div class="disclose-body">
+        <section id="auditSummaryBlock" class="lib-section" aria-labelledby="auditSummaryTitle" hidden>
+          <div class="block-head">
+            <h3 id="auditSummaryTitle" data-i18n="audit.batch.title">배치 검증 요약</h3>
+            <span id="auditSummaryAt" class="row-meta"></span>
+          </div>
+          <div class="audit-proof-grid">
+            <section aria-labelledby="auditCoverageTitle">
+              <h4 id="auditCoverageTitle" data-i18n="audit.batch.coverage">전체 선별 범위</h4>
+              <dl id="auditCoverage" class="proof-figures"></dl>
+              <p class="hint" data-i18n="audit.batch.coverageNote">후보 알림 수는 선별에서 나온 건수일 뿐 오탐률(FPR)이 아닙니다. 검토하지 않은 건은 맞다고도 틀리다고도 판단하지 않습니다.</p>
+            </section>
+            <section class="audit-proof-sample" aria-labelledby="auditSampleTitle">
+              <h4 id="auditSampleTitle" data-i18n="audit.batch.sample">독립 라벨 표본 지표</h4>
+              <p id="auditSampleSize" class="row-meta"></p>
+              <ul id="auditMisses" class="miss-lines" hidden></ul>
+              <table id="auditMetrics" class="proof-table" aria-labelledby="auditSampleTitle" hidden></table>
+              <p id="auditMetricsNone" class="signal" hidden data-i18n="audit.batch.unmeasured">미측정: 독립적으로 라벨링한 표본 지표가 없어 오탐률(FPR)을 표시하지 않습니다.</p>
+              <p class="hint" data-i18n="audit.batch.sampleNote">독립 Codex 검토 라벨이 있는 표본에서만 계산한 값입니다. 전체 선별 건수에 적용하거나 합산하지 않습니다.</p>
+            </section>
+          </div>
+        </section>
+
+        <details id="auditTraceBlock" class="audit-trace" hidden>
+          <summary>
+            <span data-i18n="audit.trace.title">기록된 감사 실행</span>
+            <span class="tag" data-i18n="audit.trace.saved">저장된 공개 테스트</span>
+            <span id="auditTraceCount" class="row-meta"></span>
+          </summary>
+          <div class="audit-trace-body">
+            <p class="hint" data-i18n="audit.trace.note">저장된 공개 테스트 실행 기록입니다. 이 화면은 모델을 호출하지 않으며, 도구를 호출한 순서와 확인된 결과만 보여 줍니다. 모델의 내부 추론은 포함하지 않습니다.</p>
+            <dl id="auditTraceFacts" class="facts"></dl>
+            <h4 id="auditTraceOrder" data-i18n="audit.trace.order">실행 순서</h4>
+            <ol id="auditTraceEvents" class="audit-trace-events" aria-labelledby="auditTraceOrder"></ol>
+            <p id="auditTraceEmpty" class="hint" hidden data-i18n="audit.trace.empty">기록된 실행 단계가 없습니다.</p>
+          </div>
+        </details>
+
+        <section id="engPanel" class="lib-section" aria-labelledby="engTitle" hidden>
+          <h3 id="engTitle" tabindex="-1" data-i18n="liveEval">실시간 Eval</h3>
+          <section class="live-eval" aria-labelledby="liveTitle">
+            <div class="block-head">
+              <h4 id="liveTitle" data-i18n="liveSample">재실행 표본</h4>
+              <strong id="sampleNumber" aria-live="polite" class="sample-number">n=—</strong>
+            </div>
+            <p id="sampleComposition" class="row-meta"></p>
+            <p id="sampleRunState" class="row-meta"></p>
+            <div class="actions"><button id="runEval" type="button" class="primary" aria-describedby="runHint">—</button></div>
+            <p id="runHint" class="hint"></p>
+            <div id="shareView" class="share-view" hidden>
+              <button id="shareEval" type="button" class="subtle" data-i18n="shareEval">보기 전용 링크 복사</button>
+              <input id="shareUrl" type="url" readonly hidden data-i18n-aria="shareEval" aria-label="보기 전용 링크 복사">
+              <p id="shareStatus" class="feedback" role="status"></p>
+            </div>
+            <h4 data-i18n="sampleHistory">표본 추가 이력</h4>
+            <ol id="sampleEvents" class="sample-history"></ol>
+          </section>
+          <section class="block" aria-labelledby="stressTitle">
+            <h4 id="stressTitle" data-i18n="stressTitle">근거 격리 스트레스 시험</h4>
+            <p class="hint" data-i18n="stressHint">공식 근거를 격리했을 때 기준 판정이 유지된 문항의 비율입니다.</p>
+            <div id="stressRows" class="stress-rows"></div>
+            <p id="presetChecks" class="preset-checks"></p>
+          </section>
+
+          <section class="block" aria-labelledby="evalTitle">
+            <div class="block-head">
+              <h4 id="evalTitle" data-i18n="eng.eval.title">기준 사례 평가</h4>
+            </div>
+            <p id="evalStats" class="feedback" role="status" aria-live="polite" data-i18n="eng.eval.idle">아직 실행하지 않았습니다.</p>
+            <p class="hint" data-i18n="wb.goldenNote">골든 회귀는 고정 기준 사례의 일치 수입니다. 실제 문의 전체의 정확도를 뜻하지 않습니다.</p>
+            <div id="evalList" class="record-list" role="group" aria-labelledby="evalTitle"></div>
+          </section>
+
+          <section id="actionDetail" class="block" aria-labelledby="actionTitleEng">
+            <h4 id="actionTitleEng" data-i18n="eng.action.title">조치 현황</h4>
+            <p id="actionStats">—</p>
+            <div id="driBlock" hidden>
+              <h4 id="driTitle" data-i18n="eng.dri.title">담당자 배정</h4>
+              <div id="driList" class="record-list" role="group" aria-labelledby="driTitle"></div>
+            </div>
+          </section>
+
+          <section id="webhookDetail" class="block" aria-labelledby="webhookTitle">
+            <h4 id="webhookTitle" data-i18n="eng.webhook.title">로컬 웹훅 경로</h4>
+            <ul class="paths">
+              <li>
+                <code>POST /api/webhook/zendesk</code>
+                <span data-i18n="eng.webhook.zendesk">문의 티켓 수신</span>
+              </li>
+              <li>
+                <code>POST /api/webhook/github</code>
+                <span data-i18n="eng.webhook.github">PR 변경분 수신</span>
+              </li>
+            </ul>
+            <p class="hint" data-i18n="eng.webhook.note">이 데스크가 로컬 HTTP로 받는 경로입니다. 외부로 전송하지 않으며, 실시간 연동 여부를 나타내지 않습니다.</p>
+          </section>
+        </section>
+      </div>
+    </details>
+  </section>
+
+</main>
+</div>
+
+<dialog id="drawer" class="drawer" aria-labelledby="drawerTitle">
+  <header class="drawer-head">
+    <h2 id="drawerTitle" data-i18n="drawer.title">문서 상세</h2>
+    <button id="drawerClose" type="button" class="subtle" autofocus data-i18n="drawer.close">닫기</button>
+  </header>
+  <div class="drawer-scroll">
+    <p id="drawerMeta" class="row-meta"></p>
+    <div id="drawerViewBar" class="lr-bar lr-viewbar" hidden>
+      <button id="drawerCompareToggle" type="button" class="compact" aria-controls="drawerCompare"></button>
+    </div>
+    <section id="drawerRef" class="ref-note" aria-labelledby="drawerRefTitle" hidden>
+      <h3 id="drawerRefTitle" data-i18n="ref.selected">선택한 발췌</h3>
+      <p class="hint" data-i18n="ref.usageNote">참고용입니다. 판정 근거가 아니며 승인, 환불, 잠금 해제를 결정하지 않습니다.</p>
+      <blockquote id="drawerRefQuote" class="source-quote"></blockquote>
+      <p id="drawerRefEmpty" class="hint" hidden data-i18n="ref.noSnip">수록된 발췌가 없습니다. 공식 원문에서 확인하세요.</p>
+      <div id="drawerRefScope"></div>
+    </section>
+    <div id="drawerBody" class="drawer-body" role="region" tabindex="0" aria-label="문서 본문" data-i18n-aria="drawer.body.aria"></div>
+    <section id="drawerCompare" aria-labelledby="drawerTitle" hidden>
+      <div id="drawerCompareBody"></div>
+    </section>
+    <a id="drawerLink" class="doc-link" target="_blank" rel="noopener noreferrer" hidden data-i18n="drawer.link">검증된 원문 열기</a>
+    <section id="drawerSiblings" class="block" aria-labelledby="siblingsTitle">
+      <h3 id="siblingsTitle" data-i18n="drawer.siblings">연결된 문서</h3>
+      <div id="siblings" class="record-list" data-optional></div>
+    </section>
+    <section id="quarantineBox" class="block stack" aria-labelledby="quarantineTitle" hidden>
+      <h3 id="quarantineTitle" data-i18n="drawer.quarantine.title">문서 격리 (본부 전용)</h3>
+      <div class="field">
+        <label for="quarantineReason" data-i18n="drawer.quarantine.reason">격리 사유</label>
+        <input id="quarantineReason" name="quarantineReason" type="text" autocomplete="off" placeholder="격리가 필요한 이유" data-i18n-placeholder="drawer.quarantine.placeholder">
+      </div>
+      <div class="actions">
+        <button id="quarantine" type="button" class="danger" data-i18n="drawer.quarantine.submit">이 문서 격리</button>
+      </div>
+    </section>
+    <p id="drawerFeedback" class="feedback" role="status" aria-live="polite"></p>
+  </div>
+</dialog>
+
+<dialog id="diffDrawer" class="drawer diff-drawer" aria-labelledby="diffTitle">
+  <header class="drawer-head">
+    <h2 id="diffTitle" data-i18n="diffTitle">글로벌 배너 원문 비교</h2>
+    <button id="diffClose" type="button" class="subtle" data-i18n="drawer.close">닫기</button>
+  </header>
+  <div class="drawer-scroll">
+    <div class="diff-tools">
+      <label for="diffTarget" data-i18n="diffTarget">대조할 언어</label>
+      <select id="diffTarget"><option value="ES">ES</option><option value="EN">EN</option></select>
+    </div>
+    <p id="diffStatus" class="feedback" role="status"></p>
+    <div id="diffSources" class="diff-grid"></div>
+    <button id="locTicket" class="subtle" type="button" aria-expanded="false" aria-controls="locSummary" data-i18n="locTicket">로컬라이징 티켓 열기</button>
+    <section id="locSummary" class="block" hidden>
+      <h3 data-i18n="locSummary">Slack과 Jira 인계 초안</h3>
+      <p class="hint" data-i18n="locSummaryHint">복사한 뒤 담당자가 업무 채널에 전달할 수 있습니다.</p>
+      <div class="ticket-formats">
+        <button id="formatSlack" type="button" aria-pressed="true">Slack</button>
+        <button id="formatJira" type="button" aria-pressed="false">Jira</button>
+      </div>
+      <textarea id="locMemo" rows="8" readonly aria-label="Slack / Jira"></textarea>
+      <button id="copyLoc" type="button" class="primary" data-i18n="copyLoc">요약 복사</button>
+      <p id="locFeedback" class="feedback" role="status"></p>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="reverifyDialog" class="drawer reverify" aria-labelledby="reverifyTitle" aria-describedby="reverifyLead">
+  <header class="drawer-head">
+    <h2 id="reverifyTitle" tabindex="-1" data-i18n="reverify.title">원문 변경, 다시 확인 필요</h2>
+    <button id="reverifyClose" type="button" class="subtle" data-i18n="drawer.close">닫기</button>
+  </header>
+  <div class="drawer-scroll">
+    <p id="reverifyLead" class="audit-note" data-i18n="reverify.lead">이전에 검토한 원문이 그 뒤로 바뀌었습니다. 방금 요청한 결정이나 적용은 기록되지 않았습니다.</p>
+    <dl class="facts">
+      <div>
+        <dt data-i18n="reverify.prevDecision">이전 결정</dt>
+        <dd id="reverifyDecision"></dd>
+      </div>
+      <div>
+        <dt data-i18n="reverify.prevReason">이전 결정 사유</dt>
+        <dd id="reverifyReason"></dd>
+      </div>
+      <div>
+        <dt data-i18n="reverify.prevId">이전 검토 ID</dt>
+        <dd id="reverifyPrevId" class="mono-id"></dd>
+      </div>
+      <div>
+        <dt data-i18n="reverify.current">현재 감사</dt>
+        <dd id="reverifyCurrent"></dd>
+      </div>
+    </dl>
+    <section class="block" aria-labelledby="reverifyChangesTitle">
+      <h3 id="reverifyChangesTitle" data-i18n="reverify.changes">바뀐 발췌</h3>
+      <p id="reverifyBefore" class="hint" hidden data-i18n="reverify.noBefore">이전 검토 당시의 원문 발췌가 보관되어 있지 않아 변경 전 문구를 보여 줄 수 없습니다.</p>
+      <p id="reverifyEmpty" class="signal" hidden data-i18n="reverify.noChanges">표시할 변경 발췌가 없습니다. 그래도 원문 버전이 바뀌었으므로, 최신 감사에서 원문을 직접 다시 확인해야 합니다.</p>
+      <p id="reverifyLegend" class="hint" hidden data-i18n="reverify.legend">'-'로 시작하는 줄은 이전 검토 당시의 문구, '+'로 시작하는 줄은 현재 문구입니다.</p>
+      <div id="reverifyChanges" class="reverify-changes" role="region" tabindex="0" aria-labelledby="reverifyChangesTitle" hidden></div>
+    </section>
+  </div>
+  <footer class="reverify-foot">
+    <button id="reverifyReload" type="button" class="primary" aria-describedby="reverifyReloadNote" data-i18n="reverify.reload">최신 원문 열어 다시 검토</button>
+    <p id="reverifyReloadNote" class="hint" data-i18n="reverify.reloadNote">최신 상태만 불러옵니다. 결정, 승인, 적용은 자동으로 실행되지 않으며, 다시 직접 판단해야 합니다.</p>
+  </footer>
+</dialog>
+
+<dialog id="deliveryDialog" class="drawer delivery-confirm" aria-labelledby="deliveryTitle" aria-describedby="deliveryLead">
+  <header class="drawer-head">
+    <h2 id="deliveryTitle" tabindex="-1" data-i18n="audit.delivery.confirmTitle">실제 발송 확인</h2>
+    <button id="deliveryClose" type="button" class="subtle" data-i18n="drawer.close">닫기</button>
+  </header>
+  <div class="drawer-scroll">
+    <p id="deliveryLead" class="audit-note" data-i18n="audit.delivery.confirmLead">확인을 누르면 아래 채널로 실제 발송을 요청합니다. 연동이 설정되기 전에는 ‘발송 불가’로 기록되고 아무것도 전송되지 않습니다.</p>
+    <dl class="facts">
+      <div>
+        <dt data-i18n="audit.delivery.channel">전달 채널</dt>
+        <dd id="deliveryChannel"></dd>
+      </div>
+      <div>
+        <dt data-i18n="audit.delivery.confirmSource">원문</dt>
+        <dd id="deliverySource"></dd>
+      </div>
+      <div>
+        <dt data-i18n="audit.delivery.confirmVersion">원문 버전 (감사 ID)</dt>
+        <dd id="deliveryVersion" class="mono-id"></dd>
+      </div>
+      <div>
+        <dt data-i18n="audit.delivery.confirmReview">검토 ID</dt>
+        <dd id="deliveryReview" class="mono-id"></dd>
+      </div>
+    </dl>
+  </div>
+  <footer class="reverify-foot">
+    <div class="actions">
+      <button id="deliveryCancel" type="button" data-i18n="audit.delivery.cancel">취소</button>
+      <button id="deliveryConfirm" type="button" class="danger" aria-describedby="deliveryConfirmNote" data-i18n="audit.delivery.confirm">실제 발송 요청</button>
+    </div>
+    <p id="deliveryConfirmNote" class="hint" data-i18n="audit.delivery.confirmNote">요청과 결과는 전달 감사 기록에 남습니다. 발송 완료는 서버가 전송 성공을 확인한 경우에만 표시됩니다.</p>
+  </footer>
+</dialog>
+
+</body>
+</html>
