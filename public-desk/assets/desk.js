@@ -749,6 +749,10 @@
       reread = staleNow !== (shown.needs_reanalysis === true) || Boolean(open.workflow_state && open.workflow_state !== shown.workflow_state);
     }
     renderQueue();
+    // A "none left" hint from an earlier save is dropped once a fresh queue lists other open items; an advance below
+    // writes its own line again.
+    if (!state.wbError && $('wbStatus').textContent === t('wb.noneLeft') &&
+      visibleItems().some(item => item.key !== state.current?.key && item.completed !== true)) text('wbStatus','');
     // Moving on needs a fresh queue: after a failed read the item stays open rather than jumping by an old list.
     if (opts.advanceFrom && !state.wbError && state.current?.key === opts.advanceFrom) advance(opts.advanceFrom,order);
     else if (reread) { renderDetail(); refreshResult(true); }
@@ -1166,9 +1170,24 @@
   }
   async function openCaseInInbox(d) {
     if (!d?.review_id || !rolePermits('inbox')) return;
+    // Opening a case from the intake is an explicit pick: an earlier "moved on" / "none left" hint no longer applies.
+    text('wbStatus','');
     showPane('inbox'); state.view = 'detail'; applyView();
     await openCase(d.review_id,{data:d});
     await loadWorkbench();
+    // The opened case must be listed. Only the condition that hides it is released: the state filter first, then the
+    // search words. A filter or search that already includes the case is kept as it is.
+    const rid = String(d.review_id);
+    if (!state.wbError && state.current?.kind === 'case' && state.current.id === rid) {
+      const item = wbItems().find(row => row.kind !== 'audit' && String(row.review_id || row.id) === rid);
+      if (item) {
+        let changed = false;
+        if (state.current.key !== item.key) { state.current.key = item.key; changed = true; }
+        if (!filteredItems().includes(item)) { state.filter = item.completed === true ? 'done' : 'all'; changed = true; }
+        if (!visibleItems().includes(item)) { state.query = ''; $('queueSearch').value = ''; changed = true; }
+        if (changed) { renderQueue(); renderDetail(); }
+      }
+    }
     $('detailTitle').focus({preventScroll:true});
   }
   async function refreshResult(quiet) {
